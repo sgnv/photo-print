@@ -101,6 +101,20 @@ class LayoutTest {
         }
     }
 
+    @Test fun datesAreRealLifeSizeAndSmallerOnSmallCards() {
+        for (t in Template.entries) {
+            val filmMm = t.filmDateSize * 25.4f
+            val inkWidthMm = t.inkDateSize * 25.4f * 5.78f // "15 OCT 2025" is 5.78 em wide in the ink font
+            if (t.count < 4) {
+                assertEquals(3f, filmMm, 0.05f)
+                assertEquals(20f, inkWidthMm, 0.1f)
+            } else {
+                assertTrue(filmMm in 2.4f..3f)
+                assertTrue(inkWidthMm in 14f..20f)
+            }
+        }
+    }
+
     @Test fun dateFallsBackFromCameraToFileToToday() {
         val zone = ZoneId.of("Asia/Bangkok")
         val today = LocalDate.of(2026, 12, 23)

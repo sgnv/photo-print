@@ -1,5 +1,8 @@
 package com.vick.photoprint.model
 
+import kotlin.math.min
+import kotlin.math.sqrt
+
 /** A rectangle in inches. */
 data class Box(val left: Float, val top: Float, val width: Float, val height: Float) {
     val right get() = left + width
@@ -55,12 +58,24 @@ enum class Template(
     val captionAreaBesideDate: Box
         get() = captionArea.let { it.copy(width = it.width - inkDateArea.width - bottomBorder * 0.15f) }
 
+    /** Text size of the film date, which is also its digit height. Smaller only on small photos. */
+    val filmDateSize get() = min(FILM_DATE_SIZE, sqrt(frame.width * frame.height) * 0.05f)
+
+    /** Text size of the ink date. Smaller only in narrow borders. */
+    val inkDateSize get() = min(INK_DATE_SIZE, inkDateArea.height * 0.34f)
+
     fun card(index: Int) =
         Box((index % columns) * cardWidth, (index / columns) * cardHeight, cardWidth, cardHeight)
 
     fun cardAt(x: Float, y: Float): Int? = (0 until count).firstOrNull { card(it).contains(x, y) }
 
     companion object {
+        /** 3 mm: a camera's date is 0.7 mm high on the negative, and a 4x6 print enlarges that 4.2 times. */
+        const val FILM_DATE_SIZE = 0.118f
+
+        /** Makes the date 20 mm wide, like a small office date stamp. */
+        const val INK_DATE_SIZE = 0.136f
+
         /** The photo counts on offer, smallest first. */
         val counts = entries.map { it.count }.distinct()
 

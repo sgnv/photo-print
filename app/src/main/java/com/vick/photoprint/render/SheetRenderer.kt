@@ -21,7 +21,6 @@ import com.vick.photoprint.model.PhotoItem
 import com.vick.photoprint.model.Template
 import kotlin.math.min
 import kotlin.math.roundToInt
-import kotlin.math.sqrt
 import kotlin.random.Random
 
 /**
@@ -76,8 +75,8 @@ class SheetRenderer(
         if (bitmap != null) drawPhoto(canvas, photo, bitmap, frame)
         when (photo.dateStyle) {
             DateStyle.OFF -> {}
-            DateStyle.FILM -> drawDate(canvas, photo.date, frame)
-            DateStyle.INK -> drawInkDate(canvas, photo, t.inkDateArea.px(ppi))
+            DateStyle.FILM -> drawDate(canvas, photo.date, frame, t.filmDateSize * ppi)
+            DateStyle.INK -> drawInkDate(canvas, photo, t.inkDateArea.px(ppi), t.inkDateSize * ppi)
         }
         val captionArea = if (photo.dateStyle == DateStyle.INK) t.captionAreaBesideDate else t.captionArea
         drawCaption(canvas, photo, captionArea.px(ppi))
@@ -121,8 +120,7 @@ class SheetRenderer(
     }
 
     /** Orange film-camera date, inside the photo at its bottom right. */
-    private fun drawDate(canvas: Canvas, epochDay: Long, frame: RectF) {
-        val size = sqrt(frame.width() * frame.height()) * 0.05f
+    private fun drawDate(canvas: Canvas, epochDay: Long, frame: RectF, size: Float) {
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = stampFace; textSize = size }
         val gap = size * 0.5f
         val tick = size * 0.3f
@@ -160,12 +158,12 @@ class SheetRenderer(
     }
 
     /** Black rubber-stamp date in the white border, its right edge in line with the photo's. */
-    private fun drawInkDate(canvas: Canvas, photo: PhotoItem, area: RectF) {
+    private fun drawInkDate(canvas: Canvas, photo: PhotoItem, area: RectF, maxSize: Float) {
         val text = FilmDate.inkText(photo.date)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG or Paint.LINEAR_TEXT_FLAG).apply {
             typeface = inkFace
             color = 0xFF141416.toInt()
-            textSize = area.height() * 0.34f
+            textSize = maxSize
         }
         paint.textSize *= min(1f, area.width() * 0.98f / paint.measureText(text))
         val size = paint.textSize
