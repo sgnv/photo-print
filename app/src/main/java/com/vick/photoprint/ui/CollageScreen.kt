@@ -1,0 +1,207 @@
+package com.vick.photoprint.ui
+
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts.OpenDocument
+import androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import androidx.print.PrintHelper
+
+private val IMAGES = arrayOf("image/*")
+
+@Composable
+fun CollageScreen(vm: CollageViewModel) {
+    val snackbar = remember { SnackbarHostState() }
+    var editing by rememberSaveable { mutableIntStateOf(-1) }
+
+    LaunchedEffect(vm.message) {
+        val text = vm.message ?: return@LaunchedEffect
+        snackbar.showSnackbar(text, withDismissAction = true)
+        vm.message = null
+    }
+
+    Box(Modifier.fillMaxSize()) {
+        val photo = vm.collage.visibleSlots.getOrNull(editing)
+        if (photo != null) {
+            EditPhotoScreen(vm, editing, photo, snackbar) { editing = -1 }
+        } else {
+            SheetScreen(vm, snackbar) { editing = it }
+        }
+        vm.busy?.let { BusyOverlay(it) }
+    }
+    vm.exported?.let { ExportedDialog(it, vm.collage.template.let { t -> t.sheetWidth > t.sheetHeight }) { vm.exported = null } }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SheetScreen(vm: CollageViewModel, snackbar: SnackbarHostState, onEdit: (Int) -> Unit) {
+    val collage = vm.collage
+    val template = collage.template
+    val emptyCount = collage.visibleSlots.count { it == null }
+    var targetSlot by rememberSaveable { mutableIntStateOf(0) }
+    var confirmEmpty by remember { mutableStateOf(false) }
+    val pickOne = rememberLauncherForActivityResult(OpenDocument()) { uri -> uri?.let { vm.setPhoto(targetSlot, it) } }
+    val pickMany = rememberLauncherForActivityResult(OpenMultipleDocuments()) { if (it.isNotEmpty()) vm.addPhotos(it) }
+
+    Scaffold(
+        topBar = { TopAppBar(title = { Text("Photo Print") }) },
+        snackbarHost = { SnackbarHost(snackbar) },
+    ) { insets ->
+        Column(
+            Modifier.padding(insets).fillMaxSize().padding(horizontal = 20.dp).padding(bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Box(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) {
+                Canvas(
+                    Modifier
+                        .aspectRatio(
+                            template.sheetWidth / template.sheetHeight,
+                            matchHeightConstraintsFirst = template.sheetHeight > template.sheetWidth,
+                        )
+                        .semantics { contentDescription = "Sheet preview. Tap a card to add or edit its photo." }
+                        .pointerInput(template) {
+                            detectTapGestures { p ->
+                                val ppi = size.width / template.sheetWidth
+                                val slot = template.cardAt(p.x / ppi, p.y / ppi) ?: return@detectTapGestures
+                                if (vm.collage.slots[slot] != null) onEdit(slot)
+                                else {
+                                    targetSlot = slot
+                                    pickOne.launch(IMAGES)
+                                }
+                            }
+                        },
+                ) {
+                    drawIntoCanvas {
+                        vm.renderer.drawSheet(it.nativeCanvas, collage, size.width / template.sheetWidth, true) { p -> vm.previews[p.id] }
+                    }
+                }
+            }
+            Text(
+                if (emptyCount > 0) "Tap + to add a photo" else "Tap a photo to crop, filter, date or caption it",
+                Modifier.align(Alignment.CenterHorizontally),
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Choice(listOf("2 photos", "4 photos"), if (collage.count == 2) 0 else 1) { vm.setTemplate(count = if (it == 0) 2 else 4) }
+            Choice(listOf("Portrait", "Landscape"), if (collage.portrait) 0 else 1) { vm.setTemplate(portrait = it == 0) }
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedButton({ pickMany.launch(IMAGES) }, Modifier.weight(1f), enabled = emptyCount > 0) { Text("Add photos") }
+                Button(
+                    { if (emptyCount > 0) confirmEmpty = true else vm.export() },
+                    Modifier.weight(1f), enabled = emptyCount < collage.count,
+                ) { Text("Export") }
+            }
+        }
+    }
+
+    if (confirmEmpty) AlertDialog(
+        onDismissRequest = { confirmEmpty = false },
+        title = { Text("Export with empty spaces?") },
+        text = { Text("$emptyCount of ${collage.count} cards have no photo and will print blank.") },
+        confirmButton = { TextButton({ confirmEmpty = false; vm.export() }) { Text("Export anyway") } },
+        dismissButton = { TextButton({ confirmEmpty = false }) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun Choice(options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+        options.forEachIndexed { i, label ->
+            SegmentedButton(i == selected, { onSelect(i) }, SegmentedButtonDefaults.itemShape(i, options.size)) { Text(label) }
+        }
+    }
+}
+
+@Composable
+private fun BusyOverlay(label: String) {
+    Box(
+        Modifier.fillMaxSize().background(Color(0xB3000000))
+            .clickable(remember { MutableInteractionSource() }, indication = null) {},
+        Alignment.Center,
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            CircularProgressIndicator()
+            Text(label, color = Color.White)
+        }
+    }
+}
+
+@Composable
+private fun ExportedDialog(uri: Uri, landscape: Boolean, onClose: () -> Unit) {
+    val context = LocalContext.current
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text("Picture saved") },
+        text = { Text("It is in your gallery, in Pictures/PhotoPrint, sized for 4×6 paper.") },
+        confirmButton = { TextButton({ onClose(); context.print(uri, landscape) }) { Text("Print") } },
+        dismissButton = {
+            Row {
+                TextButton(onClose) { Text("Done") }
+                TextButton({ onClose(); context.share(uri) }) { Text("Share") }
+            }
+        },
+    )
+}
+
+private fun Context.share(uri: Uri) {
+    val send = Intent(Intent.ACTION_SEND).setType("image/jpeg").putExtra(Intent.EXTRA_STREAM, uri)
+        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    try {
+        startActivity(Intent.createChooser(send, null))
+    } catch (_: ActivityNotFoundException) {
+    }
+}
+
+private fun Context.print(uri: Uri, landscape: Boolean) {
+    PrintHelper(this).apply {
+        scaleMode = PrintHelper.SCALE_MODE_FILL
+        orientation = if (landscape) PrintHelper.ORIENTATION_LANDSCAPE else PrintHelper.ORIENTATION_PORTRAIT
+    }.printBitmap("Photo Print 4x6", uri)
+}

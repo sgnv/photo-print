@@ -1,0 +1,176 @@
+package com.vick.photoprint.render
+
+import android.graphics.Bitmap
+import android.graphics.BlurMaskFilter
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.Rect
+import android.graphics.RectF
+import android.graphics.Typeface
+import com.vick.photoprint.model.Box
+import com.vick.photoprint.model.Collage
+import com.vick.photoprint.model.PhotoItem
+import com.vick.photoprint.model.Template
+import kotlin.math.min
+import kotlin.math.sqrt
+
+/**
+ * Draws the collage for both the on-screen preview and the exported file. The only difference
+ * between them is [pxPerInch][drawSheet] and the resolution of the bitmaps passed in.
+ */
+class SheetRenderer(private val stampFace: Typeface, private val captionFace: (String) -> Typeface) {
+
+    /** @param editing also draws placeholders and card outlines, which are never printed. */
+    fun drawSheet(
+        canvas: Canvas, collage: Collage, pxPerInch: Float, editing: Boolean,
+        bitmapFor: (PhotoItem) -> Bitmap?,
+    ) {
+        val t = collage.template
+        canvas.drawRect(
+            0f, 0f, t.sheetWidth * pxPerInch, t.sheetHeight * pxPerInch,
+            Paint().apply { color = Color.WHITE },
+        )
+        collage.visibleSlots.forEachIndexed { i, photo ->
+            val card = t.card(i)
+            canvas.save()
+            canvas.translate(card.left * pxPerInch, card.top * pxPerInch)
+            drawCard(canvas, t, photo, pxPerInch, editing, photo?.let(bitmapFor))
+            canvas.restore()
+        }
+    }
+
+    fun drawCard(
+        canvas: Canvas, t: Template, photo: PhotoItem?, ppi: Float, editing: Boolean, bitmap: Bitmap?,
+    ) {
+        canvas.drawRect(
+            0f, 0f, t.cardWidth * ppi, t.cardHeight * ppi, Paint().apply { color = Color.WHITE },
+        )
+        val frame = t.frame.px(ppi)
+        if (editing) drawEditingAids(canvas, t, ppi, frame, empty = photo == null)
+        if (photo == null) return
+        if (bitmap != null) drawPhoto(canvas, photo, bitmap, frame)
+        if (photo.showDate) drawDate(canvas, photo.date, frame)
+        drawCaption(canvas, photo, t.captionArea.px(ppi))
+    }
+
+    private fun drawEditingAids(canvas: Canvas, t: Template, ppi: Float, frame: RectF, empty: Boolean) {
+        canvas.drawRect(frame, Paint().apply { color = 0xFFE3E4E6.toInt() })
+        if (empty) {
+            val arm = min(frame.width(), frame.height()) * 0.09f
+            val plus = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = 0xFF7B7F85.toInt(); strokeWidth = arm * 0.2f; strokeCap = Paint.Cap.ROUND
+            }
+            canvas.drawLine(frame.centerX() - arm, frame.centerY(), frame.centerX() + arm, frame.centerY(), plus)
+            canvas.drawLine(frame.centerX(), frame.centerY() - arm, frame.centerX(), frame.centerY() + arm, plus)
+        }
+        canvas.drawRect(
+            0f, 0f, t.cardWidth * ppi, t.cardHeight * ppi,
+            Paint().apply { style = Paint.Style.STROKE; color = 0xFFD0D2D5.toInt(); strokeWidth = 1f },
+        )
+    }
+
+    private fun drawPhoto(canvas: Canvas, photo: PhotoItem, bitmap: Bitmap, frame: RectF) {
+        val odd = photo.quarterTurns % 2 != 0
+        val bw = bitmap.width.toFloat()
+        val bh = bitmap.height.toFloat()
+        val rw = if (odd) bh else bw
+        val rh = if (odd) bw else bh
+        val src = CropMath.source(rw, rh, frame.width() / frame.height(), photo.crop)
+        val scale = frame.width() / src.width
+        val m = Matrix().apply {
+            postTranslate(-bw / 2, -bh / 2)
+            postRotate(90f * photo.quarterTurns)
+            postTranslate(rw / 2 - src.left, rh / 2 - src.top)
+            postScale(scale, scale)
+            postTranslate(frame.left, frame.top)
+        }
+        canvas.save()
+        canvas.clipRect(frame)
+        canvas.drawBitmap(bitmap, m, Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG))
+        canvas.restore()
+    }
+
+    /** Orange film-camera date, inside the photo at its bottom right. */
+    private fun drawDate(canvas: Canvas, epochDay: Long, frame: RectF) {
+        val size = sqrt(frame.width() * frame.height()) * 0.05f
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = stampFace; textSize = size }
+        val gap = size * 0.5f
+        val tick = size * 0.3f
+        val parts = FilmDate.parts(epochDay)
+        val widths = parts.map(paint::measureText)
+        val margin = size * 1.1f
+        val baseline = frame.bottom - margin
+        val left = frame.right - margin - tick - widths.sum() - gap * (parts.size - 1)
+
+        // The segment font has no apostrophe, so draw one as a short slanted segment.
+        val apostrophe = Path().apply {
+            moveTo(left + size * 0.10f, baseline - size)
+            lineTo(left + size * 0.22f, baseline - size)
+            lineTo(left + size * 0.15f, baseline - size * 0.68f)
+            lineTo(left + size * 0.05f, baseline - size * 0.68f)
+            close()
+        }
+        fun pass() {
+            canvas.drawPath(apostrophe, paint)
+            var x = left + tick
+            parts.forEachIndexed { i, s ->
+                canvas.drawText(s, x, baseline, paint)
+                x += widths[i] + gap
+            }
+        }
+        canvas.save()
+        canvas.clipRect(frame)
+        paint.color = 0xB3FF4A00.toInt()
+        paint.maskFilter = BlurMaskFilter(size * 0.2f, BlurMaskFilter.Blur.NORMAL)
+        pass()
+        paint.maskFilter = null
+        paint.color = 0xFFFF9A2E.toInt()
+        pass()
+        canvas.restore()
+    }
+
+    /** Caption in the white border under the photo. [area] never overlaps the photo. */
+    private fun drawCaption(canvas: Canvas, photo: PhotoItem, area: RectF) {
+        val layout = layoutCaption(photo, area) ?: return
+        canvas.save()
+        canvas.clipRect(area)
+        canvas.drawText(layout.text, layout.x, layout.baseline, layout.paint)
+        canvas.restore()
+    }
+
+    internal class CaptionLayout(val text: String, val x: Float, val baseline: Float, val paint: Paint, val ink: RectF)
+
+    /** Shrinks and positions the caption so all of its ink, Thai tone marks included, fits [area]. */
+    internal fun layoutCaption(photo: PhotoItem, area: RectF): CaptionLayout? {
+        val text = photo.caption.replace('\n', ' ').trim()
+        if (text.isEmpty()) return null
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG or Paint.LINEAR_TEXT_FLAG).apply {
+            typeface = captionFace(photo.fontId)
+            color = 0xFF26282B.toInt()
+            textSize = area.height() * 0.62f * photo.textScale
+        }
+        val b = Rect()
+        paint.getTextBounds(text, 0, text.length, b)
+        // Glyph widths do not scale exactly with text size, so measure again after each step.
+        while (paint.textSize > 1f) {
+            val fit = min((area.width() - 2f) / maxOf(1, b.width()), (area.height() - 2f) / maxOf(1, b.height()))
+            if (fit >= 1f) break
+            paint.textSize *= min(fit, 0.99f)
+            paint.getTextBounds(text, 0, text.length, b)
+        }
+        // A shared baseline keeps neighbouring captions level; move it only if ink would spill out.
+        val low = area.top - b.top
+        val high = area.bottom - b.bottom
+        val baseline = (area.centerY() + paint.textSize * 0.25f).coerceIn(low, maxOf(low, high))
+        val x = area.centerX() - b.exactCenterX()
+        return CaptionLayout(
+            text, x, baseline, paint,
+            RectF(x + b.left, baseline + b.top, x + b.right, baseline + b.bottom),
+        )
+    }
+
+    private fun Box.px(ppi: Float) = RectF(left * ppi, top * ppi, right * ppi, bottom * ppi)
+}

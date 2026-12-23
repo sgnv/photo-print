@@ -1,0 +1,49 @@
+package com.vick.photoprint.model
+
+/** A rectangle in inches. */
+data class Box(val left: Float, val top: Float, val width: Float, val height: Float) {
+    val right get() = left + width
+    val bottom get() = top + height
+    val aspect get() = width / height
+    fun contains(x: Float, y: Float) = x >= left && x < right && y >= top && y < bottom
+}
+
+/** A 4x6 sheet split into equal polaroid cards. All sizes are in inches. */
+enum class Template(
+    val count: Int,
+    val portrait: Boolean,
+    val sheetWidth: Float,
+    val sheetHeight: Float,
+    private val columns: Int,
+    private val rows: Int,
+    val border: Float,
+    val bottomBorder: Float,
+) {
+    TWO_PORTRAIT(2, true, 6f, 4f, 2, 1, 0.2f, 0.7f),
+    TWO_LANDSCAPE(2, false, 4f, 6f, 1, 2, 0.2f, 0.6f),
+    FOUR_PORTRAIT(4, true, 4f, 6f, 2, 2, 0.13f, 0.5f),
+    FOUR_LANDSCAPE(4, false, 6f, 4f, 2, 2, 0.13f, 0.4f);
+
+    val cardWidth get() = sheetWidth / columns
+    val cardHeight get() = sheetHeight / rows
+
+    /** Photo area, relative to its card. */
+    val frame get() = Box(border, border, cardWidth - 2 * border, cardHeight - border - bottomBorder)
+
+    /** Where the caption may be drawn: inside the white bottom border, relative to its card. */
+    val captionArea: Box
+        get() {
+            val f = frame
+            return Box(f.left, f.bottom + bottomBorder * 0.1f, f.width, bottomBorder * 0.72f)
+        }
+
+    fun card(index: Int) =
+        Box((index % columns) * cardWidth, (index / columns) * cardHeight, cardWidth, cardHeight)
+
+    fun cardAt(x: Float, y: Float): Int? = (0 until count).firstOrNull { card(it).contains(x, y) }
+
+    companion object {
+        fun of(count: Int, portrait: Boolean) =
+            entries.first { it.count == count && it.portrait == portrait }
+    }
+}

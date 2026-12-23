@@ -1,0 +1,101 @@
+package com.vick.photoprint
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.RectF
+import android.net.Uri
+import androidx.exifinterface.media.ExifInterface
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.vick.photoprint.data.FontStore
+import com.vick.photoprint.data.PhotoStore
+import com.vick.photoprint.data.ProjectStore
+import com.vick.photoprint.model.Collage
+import com.vick.photoprint.model.Crop
+import com.vick.photoprint.model.PhotoItem
+import com.vick.photoprint.model.Template
+import com.vick.photoprint.render.SheetRenderer
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+import java.time.LocalDate
+
+@RunWith(AndroidJUnit4::class)
+class RenderTest {
+    private val context = InstrumentationRegistry.getInstrumentation().targetContext
+    private val fonts = FontStore(context)
+    private val renderer = SheetRenderer(fonts.stampFace, fonts::face)
+    private val photo = PhotoItem("t", "t", 400, 300, date = 20000, fileDate = 20000)
+
+    @Test fun captionInkStaysInTheBottomBorder() {
+        val texts = listOf("ที่นี่ ปู่ กี่ปี ฎุฏู น้ำแข็ง", "กั๊กกั้น", "Ágjpqy|", "x", "long ".repeat(23), "ผู้ใหญ่บ้าน".repeat(10))
+        for (t in Template.entries) for (f in fonts.list()) for (s in texts) for (scale in listOf(0.5f, 1f, 1.5f)) {
+            val a = t.captionArea
+            val area = RectF(a.left * 300, a.top * 300, a.right * 300, a.bottom * 300)
+            val l = renderer.layoutCaption(photo.copy(caption = s, fontId = f.id, textScale = scale), area)!!
+            assertTrue("$t ${f.name} \"$s\" ink ${l.ink} area $area", area.contains(l.ink))
+        }
+    }
+
+    private fun pixels(b: Bitmap) = IntArray(b.width * b.height).also { b.getPixels(it, 0, b.width, 0, 0, b.width, b.height) }
+
+    /** With a plain photo and no date, every caption pixel must be below the photo. */
+    @Test fun captionNeverTouchesThePhoto() {
+        val black = Bitmap.createBitmap(400, 300, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.BLUE) }
+        for (t in Template.entries) {
+            val ppi = 200f
+            fun draw(caption: String) = Bitmap.createBitmap((t.cardWidth * ppi).toInt(), (t.cardHeight * ppi).toInt(), Bitmap.Config.ARGB_8888)
+                .also { renderer.drawCard(Canvas(it), t, photo.copy(showDate = false, caption = caption), ppi, false, black) }
+            val with = pixels(draw("ผู้ใหญ่ที่นี่ Hello"))
+            val without = pixels(draw(""))
+            val width = (t.cardWidth * ppi).toInt()
+            val changed = with.indices.filter { with[it] != without[it] }.map { it / width }
+            assertTrue(changed.isNotEmpty())
+            assertTrue(changed.min() > t.frame.bottom * ppi)
+        }
+    }
+
+    @Test fun rotationTurnsClockwiseAndFillsTheFrame() {
+        // Left half red, right half green. A quarter turn clockwise puts red on top.
+        val b = Bitmap.createBitmap(400, 300, Bitmap.Config.ARGB_8888)
+        b.setPixels(IntArray(400 * 300) { if (it % 400 < 200) Color.RED else Color.GREEN }, 0, 400, 0, 0, 400, 300)
+        val t = Template.TWO_PORTRAIT
+        val out = Bitmap.createBitmap(300, 400, Bitmap.Config.ARGB_8888)
+        renderer.drawCard(Canvas(out), t, photo.copy(quarterTurns = 1, showDate = false), 100f, false, b)
+        assertEquals(Color.RED, out.getPixel(150, 60))
+        assertEquals(Color.GREEN, out.getPixel(150, 300))
+        assertEquals(Color.RED, out.getPixel(21, 21))
+        assertEquals(Color.WHITE, out.getPixel(10, 200))
+        assertEquals(Color.WHITE, out.getPixel(150, 380))
+    }
+
+    @Test fun importReadsCameraDateAndOrientation() {
+        val f = File(context.cacheDir, "exif.jpg")
+        Bitmap.createBitmap(400, 300, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.GRAY) }
+            .let { b -> f.outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 90, it) } }
+        ExifInterface(f).apply {
+            setAttribute(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_ROTATE_90.toString())
+            setAttribute(ExifInterface.TAG_DATETIME_ORIGINAL, "2019:03:04 05:06:07")
+            saveAttributes()
+        }
+        val store = PhotoStore(context)
+        val p = store.import(Uri.fromFile(f))
+        assertEquals(300 to 400, p.width to p.height)
+        assertEquals(LocalDate.of(2019, 3, 4).toEpochDay(), p.date)
+        store.load(p.file, 200).let { assertEquals(150 to 200, it.width to it.height) }
+        store.load(p.file, 9999).let { assertEquals(300 to 400, it.width to it.height) }
+        File(context.filesDir, "photos/${p.file}").delete()
+        f.delete()
+    }
+
+    @Test fun collageSurvivesSaving() {
+        val c = Collage(
+            4, false,
+            listOf(photo.copy(caption = "สวัสดี \"x\"", crop = Crop(2.5f, 0.3f, 0.7f), lutId = "Warm.cube", lutStrength = 0.4f, quarterTurns = 3), null, photo, null),
+        )
+        assertEquals(c, ProjectStore.fromJson(ProjectStore.toJson(c)))
+    }
+}
