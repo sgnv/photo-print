@@ -75,6 +75,14 @@ class CollageViewModel(app: Application) : AndroidViewModel(app) {
         if (new.lutId != old.lutId || new.lutStrength != old.lutStrength) refreshPreview(new)
     }
 
+    /** Gives every photo in the current layout the filter and strength of [photo]. */
+    fun applyFilterToAll(photo: PhotoItem) {
+        collage.visibleSlots.indices.forEach { i ->
+            edit(i) { it.copy(lutId = photo.lutId, lutStrength = photo.lutStrength) }
+        }
+        message = if (photo.lutId == null) "Filter removed from all photos." else "Filter applied to all photos."
+    }
+
     fun remove(slot: Int) {
         val old = collage.slots[slot] ?: return
         put(slot, null)

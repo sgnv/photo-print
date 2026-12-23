@@ -27,6 +27,10 @@ enum class Template(
     val cardWidth get() = sheetWidth / columns
     val cardHeight get() = sheetHeight / rows
 
+    /** Where to cut the sheet into cards: x positions of the vertical cuts, y of the horizontal ones. */
+    val verticalCuts get() = List(columns - 1) { (it + 1) * cardWidth }
+    val horizontalCuts get() = List(rows - 1) { (it + 1) * cardHeight }
+
     /** Photo area, relative to its card. */
     val frame get() = Box(border, border, cardWidth - 2 * border, cardHeight - border - bottomBorder)
 

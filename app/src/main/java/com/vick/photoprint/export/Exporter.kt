@@ -4,6 +4,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Color
 import android.net.Uri
 import android.os.Environment
 import android.provider.MediaStore
@@ -48,7 +49,7 @@ class Exporter(
             (t.sheetWidth * DPI).roundToInt(), (t.sheetHeight * DPI).roundToInt(), Bitmap.Config.ARGB_8888,
         )
         val canvas = Canvas(sheet)
-        renderer.drawSheet(canvas, collage.copy(slots = List(Collage.MAX_PHOTOS) { null }), DPI.toFloat(), false) { null }
+        canvas.drawColor(Color.WHITE)
         // One photo at a time keeps memory use flat.
         collage.visibleSlots.forEachIndexed { i, photo ->
             if (photo == null) return@forEachIndexed
@@ -60,6 +61,7 @@ class Exporter(
             canvas.restore()
             bitmap.recycle()
         }
+        renderer.drawCutGuides(canvas, t, DPI.toFloat())
         return sheet
     }
 

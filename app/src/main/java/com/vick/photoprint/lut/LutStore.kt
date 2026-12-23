@@ -9,6 +9,12 @@ import com.vick.photoprint.data.displayName
 import dalvik.system.ZipPathValidator
 import java.io.File
 
+/** The filters whose name contains every word of [query], in any order and letter case. */
+fun searchFilters(ids: List<String>, query: String): List<String> {
+    val words = query.split(' ').filter { it.isNotEmpty() }
+    return ids.filter { id -> words.all { id.removeSuffix(".cube").contains(it, ignoreCase = true) } }
+}
+
 /** Imported filters. A filter's id is its file name. */
 class LutStore(private val context: Context) {
     private val dir = File(context.filesDir, "luts").apply { mkdirs() }

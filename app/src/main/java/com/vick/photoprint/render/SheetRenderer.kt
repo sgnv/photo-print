@@ -15,6 +15,7 @@ import com.vick.photoprint.model.Collage
 import com.vick.photoprint.model.PhotoItem
 import com.vick.photoprint.model.Template
 import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 /**
@@ -40,6 +41,17 @@ class SheetRenderer(private val stampFace: Typeface, private val captionFace: (S
             drawCard(canvas, t, photo, pxPerInch, editing, photo?.let(bitmapFor))
             canvas.restore()
         }
+        drawCutGuides(canvas, t, pxPerInch)
+    }
+
+    /** Dotted lines between the cards. Draw them last: every card paints its own white background. */
+    fun drawCutGuides(canvas: Canvas, t: Template, ppi: Float) {
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFF9A9DA1.toInt(); strokeWidth = CUT_DOT * ppi; strokeCap = Paint.Cap.ROUND
+        }
+        fun dots(length: Float) = List((length / CUT_SPACING).roundToInt()) { (it + 0.5f) * CUT_SPACING * ppi }
+        for (x in t.verticalCuts) for (y in dots(t.sheetHeight)) canvas.drawPoint(x * ppi, y, paint)
+        for (y in t.horizontalCuts) for (x in dots(t.sheetWidth)) canvas.drawPoint(x, y * ppi, paint)
     }
 
     fun drawCard(
@@ -173,4 +185,10 @@ class SheetRenderer(private val stampFace: Typeface, private val captionFace: (S
     }
 
     private fun Box.px(ppi: Float) = RectF(left * ppi, top * ppi, right * ppi, bottom * ppi)
+
+    private companion object {
+        /** Size and spacing of the cutting guide dots, in inches. */
+        const val CUT_DOT = 0.012f
+        const val CUT_SPACING = 0.05f
+    }
 }

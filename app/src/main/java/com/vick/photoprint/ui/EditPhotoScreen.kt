@@ -19,16 +19,19 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -45,6 +48,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -54,6 +58,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
@@ -65,6 +70,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.vick.photoprint.lut.searchFilters
 import com.vick.photoprint.model.Crop
 import com.vick.photoprint.model.PhotoItem
 import com.vick.photoprint.render.CropMath
@@ -99,7 +105,7 @@ fun EditPhotoScreen(vm: CollageViewModel, slot: Int, photo: PhotoItem, snackbar:
                 }
             }
             Column(
-                Modifier.fillMaxWidth().height(228.dp).verticalScroll(rememberScrollState()).padding(vertical = 14.dp),
+                Modifier.fillMaxWidth().height(if (tab == 1 && vm.lutIds.isNotEmpty()) 334.dp else 228.dp).verticalScroll(rememberScrollState()).padding(vertical = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 when (tab) {
@@ -182,23 +188,45 @@ private fun FilterTab(vm: CollageViewModel, photo: PhotoItem, edit: ((PhotoItem)
     val import = rememberLauncherForActivityResult(OpenDocument()) { uri -> uri?.let(vm::importLuts) }
     var confirmDelete by remember { mutableStateOf<String?>(null) }
 
-    if (vm.lutIds.isEmpty()) Hint("No filters yet. Import a .cube file, or a .zip of them.")
-    else {
+    var query by rememberSaveable { mutableStateOf("") }
+
+    if (vm.lutIds.isEmpty()) {
+        Hint("No filters yet. Import a .cube file, or a .zip of them.")
+        OutlinedButton({ import.launch(arrayOf("*/*")) }, side.fillMaxWidth()) { Text("Import filters") }
+    } else {
+        val found = remember(vm.lutIds, query) { searchFilters(vm.lutIds, query) }
+        val list = rememberLazyListState()
+        LaunchedEffect(query) { list.scrollToItem(0) }
+        Row(side.fillMaxWidth(), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+            OutlinedTextField(
+                query, { query = it }, Modifier.weight(1f), placeholder = { Text("Search filters") }, singleLine = true,
+                trailingIcon = if (query.isEmpty()) null else {
+                    { IconButton({ query = "" }, Modifier.semantics { contentDescription = "Clear search" }) { Text("✕") } }
+                },
+            )
+            OutlinedButton({ import.launch(arrayOf("*/*")) }) { Text("Import") }
+        }
         LazyRow(
+            state = list,
             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 20.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             item(key = "") { FilterTile(vm, photo, null, photo.lutId == null) { edit { it.copy(lutId = null) } } }
-            items(vm.lutIds, key = { it }) { id ->
+            items(found, key = { it }) { id ->
                 FilterTile(vm, photo, id, photo.lutId == id) { edit { it.copy(lutId = id) } }
             }
         }
+        if (found.isEmpty()) Hint("No filter matches \"${query.trim()}\".")
         if (photo.lutId != null) LabeledSlider(
             "Strength", photo.lutStrength, 0f..1f, "${(photo.lutStrength * 100).toInt()}%",
         ) { v -> edit { it.copy(lutStrength = v) } }
     }
+    val all = vm.collage.visibleSlots.filterNotNull()
     Row(side.fillMaxWidth(), Arrangement.spacedBy(10.dp)) {
-        OutlinedButton({ import.launch(arrayOf("*/*")) }, Modifier.weight(1f)) { Text("Import filters") }
+        if (all.size > 1 && (vm.lutIds.isNotEmpty() || photo.lutId != null)) OutlinedButton(
+            { vm.applyFilterToAll(photo) }, Modifier.weight(1f),
+            enabled = all.any { it.lutId != photo.lutId || (it.lutId != null && it.lutStrength != photo.lutStrength) },
+        ) { Text("Apply to all") }
         photo.lutId?.let { id -> TextButton({ confirmDelete = id }, Modifier.weight(1f)) { Text("Delete filter") } }
     }
     confirmDelete?.let { id ->
@@ -216,18 +244,19 @@ private fun FilterTab(vm: CollageViewModel, photo: PhotoItem, edit: ((PhotoItem)
 private fun FilterTile(vm: CollageViewModel, photo: PhotoItem, lutId: String?, selected: Boolean, onClick: () -> Unit) {
     val image by produceState<Bitmap?>(null, photo.file, lutId) { value = vm.thumbnail(photo, lutId) }
     Tile(selected, onClick) {
-        Column(Modifier.width(76.dp)) {
-            Box(Modifier.size(76.dp)) {
+        Column(Modifier.width(96.dp)) {
+            Box(Modifier.size(96.dp, 76.dp).clipToBounds(), Alignment.Center) {
                 image?.let {
                     Image(
                         it.asImageBitmap(), null,
-                        Modifier.fillMaxSize().rotate(90f * photo.quarterTurns), contentScale = ContentScale.Crop,
+                        // Square and centred, so it still covers the box after a quarter turn.
+                        Modifier.requiredSize(96.dp).rotate(90f * photo.quarterTurns), contentScale = ContentScale.Crop,
                     )
                 }
             }
             Text(
                 lutId?.removeSuffix(".cube") ?: "None", Modifier.padding(6.dp, 4.dp),
-                style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.labelSmall, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis,
             )
         }
     }

@@ -4,6 +4,7 @@ import com.vick.photoprint.lut.CubeParser
 import com.vick.photoprint.lut.LutEngine
 import com.vick.photoprint.lut.LutFormatException
 import com.vick.photoprint.lut.LutImporter
+import com.vick.photoprint.lut.searchFilters
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
@@ -17,6 +18,15 @@ import java.util.zip.ZipOutputStream
 import kotlin.random.Random
 
 class LutTest {
+    @Test fun searchMatchesEveryWordInTheName() {
+        val ids = listOf("Fuji Superia 400.cube", "Kodak_Gold_200.cube", "Kodak Portra 400.cube")
+        assertEquals(ids, searchFilters(ids, "  "))
+        assertEquals(listOf(ids[1], ids[2]), searchFilters(ids, "kodak"))
+        assertEquals(listOf(ids[2]), searchFilters(ids, "400  KOD"))
+        assertEquals(emptyList<String>(), searchFilters(ids, "agfa"))
+        assertEquals(emptyList<String>(), searchFilters(ids, "cube"))
+    }
+
     @get:Rule val tmp = TemporaryFolder()
 
     private fun cube3d(n: Int, header: String = "", f: (Float, Float, Float) -> String = { r, g, b -> "$r $g $b" }) = buildString {

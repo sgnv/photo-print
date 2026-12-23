@@ -41,6 +41,18 @@ class LayoutTest {
         }
     }
 
+    @Test fun cutsRunBetweenCardsAndMissPhotosAndCaptions() {
+        for (t in Template.entries) {
+            val cards = List(t.count, t::card)
+            assertEquals(cards.map { it.left }.filter { it > 0f }.distinct(), t.verticalCuts)
+            assertEquals(cards.map { it.top }.filter { it > 0f }.distinct(), t.horizontalCuts)
+            for (c in cards) for (b in listOf(t.frame, t.captionArea)) {
+                assertTrue(t.verticalCuts.none { it > c.left + b.left - 0.05f && it < c.left + b.right + 0.05f })
+                assertTrue(t.horizontalCuts.none { it > c.top + b.top - 0.05f && it < c.top + b.bottom + 0.05f })
+            }
+        }
+    }
+
     @Test fun cropNeverLeavesThePhoto() {
         val r = Random(1)
         repeat(20_000) {
