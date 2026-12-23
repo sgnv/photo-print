@@ -43,6 +43,18 @@ enum class Template(
             return Box(f.left, f.bottom + bottomBorder * 0.1f, f.width, bottomBorder * 0.72f)
         }
 
+    /** Where the ink date goes: the right end of [captionArea], under the photo's bottom right corner. */
+    val inkDateArea: Box
+        get() {
+            val a = captionArea
+            val width = bottomBorder * 1.65f
+            return Box(a.right - width, a.top, width, a.height)
+        }
+
+    /** What is left of [captionArea] when the card has an ink date. */
+    val captionAreaBesideDate: Box
+        get() = captionArea.let { it.copy(width = it.width - inkDateArea.width - bottomBorder * 0.15f) }
+
     fun card(index: Int) =
         Box((index % columns) * cardWidth, (index / columns) * cardHeight, cardWidth, cardHeight)
 

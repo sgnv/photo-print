@@ -5,6 +5,9 @@ data class Crop(val zoom: Float = 1f, val cx: Float = 0.5f, val cy: Float = 0.5f
 
 const val DEFAULT_FONT = "asset:Itim-Regular.ttf"
 
+/** FILM is the orange date inside the photo, INK a black stamp in the white border below it. */
+enum class DateStyle { OFF, FILM, INK }
+
 data class PhotoItem(
     val id: String,
     /** File name inside the app's photo folder. */
@@ -16,7 +19,7 @@ data class PhotoItem(
     val crop: Crop = Crop(),
     val lutId: String? = null,
     val lutStrength: Float = 1f,
-    val showDate: Boolean = true,
+    val dateStyle: DateStyle = DateStyle.FILM,
     /** Days since 1970-01-01. */
     val date: Long,
     val fileDate: Long,
@@ -33,6 +36,8 @@ data class Collage(
     val portrait: Boolean = true,
     /** Always [MAX_PHOTOS] long, so hidden photos survive a switch to a template with fewer cards. */
     val slots: List<PhotoItem?> = List(MAX_PHOTOS) { null },
+    /** Given to newly added photos: the style chosen last. */
+    val newDateStyle: DateStyle = DateStyle.FILM,
 ) {
     val template get() = Template.of(count, portrait)
     val visibleSlots get() = slots.take(count)

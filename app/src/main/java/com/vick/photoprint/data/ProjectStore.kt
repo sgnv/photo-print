@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.AtomicFile
 import com.vick.photoprint.model.Collage
 import com.vick.photoprint.model.Crop
+import com.vick.photoprint.model.DateStyle
 import com.vick.photoprint.model.PhotoItem
 import com.vick.photoprint.model.Template
 import org.json.JSONArray
@@ -32,6 +33,7 @@ class ProjectStore(context: Context) {
         fun toJson(c: Collage) = JSONObject()
             .put("count", c.count)
             .put("portrait", c.portrait)
+            .put("newDateStyle", c.newDateStyle.name)
             .put("slots", JSONArray().apply { c.slots.forEach { put(it?.let(::photo) ?: JSONObject.NULL) } })
 
         private fun photo(p: PhotoItem) = JSONObject()
@@ -39,7 +41,7 @@ class ProjectStore(context: Context) {
             .put("quarterTurns", p.quarterTurns)
             .put("zoom", p.crop.zoom.toDouble()).put("cx", p.crop.cx.toDouble()).put("cy", p.crop.cy.toDouble())
             .put("lutId", p.lutId ?: JSONObject.NULL).put("lutStrength", p.lutStrength.toDouble())
-            .put("showDate", p.showDate).put("date", p.date).put("fileDate", p.fileDate)
+            .put("dateStyle", p.dateStyle.name).put("date", p.date).put("fileDate", p.fileDate)
             .put("caption", p.caption).put("fontId", p.fontId).put("textScale", p.textScale.toDouble())
 
         fun fromJson(o: JSONObject): Collage {
@@ -48,6 +50,7 @@ class ProjectStore(context: Context) {
                 count = o.getInt("count").takeIf { it in Template.counts } ?: 2,
                 portrait = o.getBoolean("portrait"),
                 slots = List(Collage.MAX_PHOTOS) { a.optJSONObject(it)?.let(::photo) },
+                newDateStyle = o.dateStyle("newDateStyle") ?: DateStyle.FILM,
             )
         }
 
@@ -58,9 +61,13 @@ class ProjectStore(context: Context) {
             crop = Crop(o.float("zoom"), o.float("cx"), o.float("cy")),
             lutId = if (o.isNull("lutId")) null else o.getString("lutId"),
             lutStrength = o.float("lutStrength"),
-            showDate = o.getBoolean("showDate"), date = o.getLong("date"), fileDate = o.getLong("fileDate"),
+            // Collages saved by older versions only have showDate.
+            dateStyle = o.dateStyle("dateStyle") ?: if (o.optBoolean("showDate", true)) DateStyle.FILM else DateStyle.OFF,
+            date = o.getLong("date"), fileDate = o.getLong("fileDate"),
             caption = o.getString("caption"), fontId = o.getString("fontId"), textScale = o.float("textScale"),
         )
+
+        private fun JSONObject.dateStyle(key: String) = DateStyle.entries.find { it.name == optString(key) }
 
         private fun JSONObject.float(key: String) = getDouble(key).toFloat()
     }

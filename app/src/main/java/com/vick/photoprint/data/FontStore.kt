@@ -16,6 +16,7 @@ class FontStore(private val context: Context) {
     private val faces = ConcurrentHashMap<String, Typeface>()
 
     val stampFace: Typeface = Typeface.createFromAsset(context.assets, "fonts/DSEG7Classic-BoldItalic.ttf")
+    val inkFace: Typeface = Typeface.createFromAsset(context.assets, "fonts/SpecialElite-Regular.ttf")
 
     fun list(): List<FontChoice> =
         BUNDLED.map { FontChoice("asset:$it-Regular.ttf", it) } +

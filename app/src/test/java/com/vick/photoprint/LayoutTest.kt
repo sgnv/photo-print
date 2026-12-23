@@ -86,6 +86,21 @@ class LayoutTest {
         assertEquals("'05 01 09", FilmDate.text(LocalDate.of(2005, 1, 9).toEpochDay()))
     }
 
+    @Test fun inkDate() {
+        assertEquals("15 OCT 2025", FilmDate.inkText(LocalDate.of(2025, 10, 15).toEpochDay()))
+        assertEquals("05 SEP 2005", FilmDate.inkText(LocalDate.of(2005, 9, 5).toEpochDay()))
+    }
+
+    @Test fun inkDateIsBelowThePhotoAndClearOfTheCaption() {
+        for (t in Template.entries) {
+            val d = t.inkDateArea
+            assertEquals(t.frame.right, d.right, e)
+            assertTrue(d.top > t.frame.bottom && d.bottom < t.cardHeight)
+            assertTrue(t.captionAreaBesideDate.right < d.left)
+            assertTrue(t.captionAreaBesideDate.width > t.frame.width * 0.4f)
+        }
+    }
+
     @Test fun dateFallsBackFromCameraToFileToToday() {
         val zone = ZoneId.of("Asia/Bangkok")
         val today = LocalDate.of(2026, 12, 23)

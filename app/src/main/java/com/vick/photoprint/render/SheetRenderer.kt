@@ -7,22 +7,30 @@ import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
+import android.graphics.RadialGradient
 import android.graphics.Rect
 import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.Typeface
 import com.vick.photoprint.model.Box
 import com.vick.photoprint.model.Collage
+import com.vick.photoprint.model.DateStyle
 import com.vick.photoprint.model.PhotoItem
 import com.vick.photoprint.model.Template
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
+import kotlin.random.Random
 
 /**
  * Draws the collage for both the on-screen preview and the exported file. The only difference
  * between them is [pxPerInch][drawSheet] and the resolution of the bitmaps passed in.
  */
-class SheetRenderer(private val stampFace: Typeface, private val captionFace: (String) -> Typeface) {
+class SheetRenderer(
+    private val stampFace: Typeface, private val inkFace: Typeface, private val captionFace: (String) -> Typeface,
+) {
 
     /** @param editing also draws placeholders and card outlines, which are never printed. */
     fun drawSheet(
@@ -66,8 +74,13 @@ class SheetRenderer(private val stampFace: Typeface, private val captionFace: (S
         if (editing) drawEditingAids(canvas, t, ppi, frame, if (photo == null) PLACEHOLDERS[slot % PLACEHOLDERS.size] else null)
         if (photo == null) return
         if (bitmap != null) drawPhoto(canvas, photo, bitmap, frame)
-        if (photo.showDate) drawDate(canvas, photo.date, frame)
-        drawCaption(canvas, photo, t.captionArea.px(ppi))
+        when (photo.dateStyle) {
+            DateStyle.OFF -> {}
+            DateStyle.FILM -> drawDate(canvas, photo.date, frame)
+            DateStyle.INK -> drawInkDate(canvas, photo, t.inkDateArea.px(ppi))
+        }
+        val captionArea = if (photo.dateStyle == DateStyle.INK) t.captionAreaBesideDate else t.captionArea
+        drawCaption(canvas, photo, captionArea.px(ppi))
     }
 
     private fun drawEditingAids(canvas: Canvas, t: Template, ppi: Float, frame: RectF, empty: Placeholder?) {
@@ -143,6 +156,42 @@ class SheetRenderer(private val stampFace: Typeface, private val captionFace: (S
         paint.maskFilter = null
         paint.color = 0xFFFF9A2E.toInt()
         pass()
+        canvas.restore()
+    }
+
+    /** Black rubber-stamp date in the white border, its right edge in line with the photo's. */
+    private fun drawInkDate(canvas: Canvas, photo: PhotoItem, area: RectF) {
+        val text = FilmDate.inkText(photo.date)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG or Paint.LINEAR_TEXT_FLAG).apply {
+            typeface = inkFace
+            color = 0xFF141416.toInt()
+            textSize = area.height() * 0.34f
+        }
+        paint.textSize *= min(1f, area.width() * 0.98f / paint.measureText(text))
+        val size = paint.textSize
+        val width = paint.measureText(text)
+        val left = area.right - width
+        val b = Rect()
+        paint.getTextBounds(text, 0, text.length, b)
+
+        canvas.saveLayer(area, null)
+        canvas.drawText(text, left, area.centerY() - b.exactCenterY(), paint)
+        // Wear the ink away. Seeded and relative to the text size, so preview and print look the same.
+        val random = Random(photo.id.hashCode())
+        val wear = Paint(Paint.ANTI_ALIAS_FLAG).apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT) }
+        fun spot(radius: Float) {
+            val x = left + random.nextFloat() * width
+            val y = area.centerY() + (random.nextFloat() - 0.5f) * size
+            if (radius > size * 0.1f) {
+                wear.shader = RadialGradient(x, y, radius, 0x80000000.toInt(), 0, Shader.TileMode.CLAMP)
+            } else {
+                wear.shader = null
+                wear.color = 0xD0000000.toInt()
+            }
+            canvas.drawCircle(x, y, radius, wear)
+        }
+        repeat(9) { spot(size * (0.3f + 0.4f * random.nextFloat())) }
+        repeat(220) { spot(size * (0.008f + 0.022f * random.nextFloat())) }
         canvas.restore()
     }
 

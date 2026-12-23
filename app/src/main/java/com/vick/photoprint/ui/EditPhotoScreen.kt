@@ -45,7 +45,6 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -78,6 +77,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.vick.photoprint.lut.searchFilters
 import com.vick.photoprint.model.Crop
+import com.vick.photoprint.model.DateStyle
 import com.vick.photoprint.model.PhotoItem
 import com.vick.photoprint.render.CropMath
 import com.vick.photoprint.render.FilmDate
@@ -123,14 +123,20 @@ fun EditPhotoScreen(vm: CollageViewModel, slot: Int, photo: PhotoItem, snackbar:
                     }
                 }
                 Column(
-                    Modifier.fillMaxWidth().height(if (tab == 1 && vm.lutIds.isNotEmpty()) 308.dp else 204.dp)
+                    Modifier.fillMaxWidth().height(
+                        when {
+                            tab == 1 && vm.lutIds.isNotEmpty() -> 308.dp
+                            tab == 2 -> 236.dp
+                            else -> 204.dp
+                        },
+                    )
                         .verticalScroll(rememberScrollState()).padding(vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     when (tab) {
                         0 -> CropTab(vm, slot, photo, edit, onDone)
                         1 -> FilterTab(vm, photo, edit)
-                        2 -> DateTab(photo, edit)
+                        2 -> DateTab(vm, photo, edit)
                         3 -> TextTab(vm, slot, photo, edit)
                     }
                 }
@@ -285,19 +291,31 @@ private fun FilterTile(vm: CollageViewModel, photo: PhotoItem, lutId: String?, s
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun DateTab(photo: PhotoItem, edit: ((PhotoItem) -> PhotoItem) -> Unit) {
+private fun DateTab(vm: CollageViewModel, photo: PhotoItem, edit: ((PhotoItem) -> PhotoItem) -> Unit) {
     var picking by remember { mutableStateOf(false) }
+    val dateText: (Long) -> String = if (photo.dateStyle == DateStyle.INK) FilmDate::inkText else FilmDate::text
+    Choice(
+        listOf("Off", "Film", "Ink"), photo.dateStyle.ordinal, side.fillMaxWidth(),
+        spoken = listOf("No date", "Orange film date on the photo", "Black ink date below the photo"),
+    ) { i -> edit { it.copy(dateStyle = DateStyle.entries[i]) } }
     Row(side.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-        Text("Show date on photo")
-        Switch(photo.showDate, { on -> edit { it.copy(showDate = on) } })
-    }
-    Row(side.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-        Text(FilmDate.text(photo.date), style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.primary)
+        Text(
+            dateText(photo.date), style = MaterialTheme.typography.headlineSmall,
+            color = when (photo.dateStyle) {
+                DateStyle.OFF -> MaterialTheme.colorScheme.outline
+                DateStyle.FILM -> MaterialTheme.colorScheme.primary
+                DateStyle.INK -> MaterialTheme.colorScheme.onSurface
+            },
+        )
         OutlinedButton({ picking = true }) { Text("Change date") }
     }
     if (photo.date != photo.fileDate) TextButton({ edit { it.copy(date = it.fileDate) } }, Modifier.padding(horizontal = 8.dp)) {
-        Text("Use the photo's own date, ${FilmDate.text(photo.fileDate)}")
+        Text("Use the photo's own date, ${dateText(photo.fileDate)}")
     }
+    val all = vm.collage.visibleSlots.filterNotNull()
+    if (all.size > 1) OutlinedButton(
+        { vm.applyDateStyleToAll(photo) }, side.fillMaxWidth(), enabled = all.any { it.dateStyle != photo.dateStyle },
+    ) { Text("Apply style to all") }
     if (picking) {
         val state = rememberDatePickerState(initialSelectedDateMillis = photo.date * DAY_MS)
         DatePickerDialog(
@@ -305,7 +323,14 @@ private fun DateTab(photo: PhotoItem, edit: ((PhotoItem) -> PhotoItem) -> Unit) 
             confirmButton = {
                 TextButton({
                     picking = false
-                    state.selectedDateMillis?.let { ms -> edit { it.copy(date = Math.floorDiv(ms, DAY_MS), showDate = true) } }
+                    state.selectedDateMillis?.let { ms ->
+                        edit {
+                            it.copy(
+                                date = Math.floorDiv(ms, DAY_MS),
+                                dateStyle = if (it.dateStyle == DateStyle.OFF) DateStyle.FILM else it.dateStyle,
+                            )
+                        }
+                    }
                 }) { Text("Set date") }
             },
             dismissButton = { TextButton({ picking = false }) { Text("Cancel") } },

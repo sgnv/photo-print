@@ -18,6 +18,7 @@ import com.vick.photoprint.lut.LutStore
 import com.vick.photoprint.lut.applyLut
 import com.vick.photoprint.model.Collage
 import com.vick.photoprint.model.Crop
+import com.vick.photoprint.model.DateStyle
 import com.vick.photoprint.model.PhotoItem
 import com.vick.photoprint.render.SheetRenderer
 import kotlinx.coroutines.CancellationException
@@ -32,7 +33,7 @@ class CollageViewModel(app: Application) : AndroidViewModel(app) {
     private val luts = LutStore(app)
     private val fonts = FontStore(app)
     private val project = ProjectStore(app)
-    val renderer = SheetRenderer(fonts.stampFace, fonts::face)
+    val renderer = SheetRenderer(fonts.stampFace, fonts.inkFace, fonts::face)
     private val exporter = Exporter(app, photos, luts, renderer)
 
     var collage by mutableStateOf(project.load())
@@ -72,6 +73,7 @@ class CollageViewModel(app: Application) : AndroidViewModel(app) {
         val new = block(old)
         if (new == old) return
         put(slot, new)
+        if (new.dateStyle != old.dateStyle) change(collage.copy(newDateStyle = new.dateStyle))
         if (new.lutId != old.lutId || new.lutStrength != old.lutStrength) refreshPreview(new)
     }
 
@@ -81,6 +83,12 @@ class CollageViewModel(app: Application) : AndroidViewModel(app) {
             edit(i) { it.copy(lutId = photo.lutId, lutStrength = photo.lutStrength) }
         }
         message = if (photo.lutId == null) "Filter removed from all photos." else "Filter applied to all photos."
+    }
+
+    /** Gives every photo in the current layout the date style of [photo]. Each keeps its own date. */
+    fun applyDateStyleToAll(photo: PhotoItem) {
+        collage.visibleSlots.indices.forEach { i -> edit(i) { it.copy(dateStyle = photo.dateStyle) } }
+        message = if (photo.dateStyle == DateStyle.OFF) "Date turned off on all photos." else "Date style applied to all photos."
     }
 
     fun remove(slot: Int) {
@@ -97,8 +105,8 @@ class CollageViewModel(app: Application) : AndroidViewModel(app) {
         val new = withContext(Dispatchers.IO) { photos.import(uri) }
         val old = collage.slots[slot]
         remove(slot)
-        val styled = if (old == null) new else new.copy(
-            lutId = old.lutId, lutStrength = old.lutStrength, showDate = old.showDate,
+        val styled = if (old == null) new.copy(dateStyle = collage.newDateStyle) else new.copy(
+            lutId = old.lutId, lutStrength = old.lutStrength, dateStyle = old.dateStyle,
             caption = old.caption, fontId = old.fontId, textScale = old.textScale, crop = Crop(),
         )
         put(slot, styled)
@@ -118,8 +126,9 @@ class CollageViewModel(app: Application) : AndroidViewModel(app) {
                 if (added == null) failed++
             }
             added ?: break
-            put(slot, added)
-            refreshPreview(added)
+            val styled = added.copy(dateStyle = collage.newDateStyle)
+            put(slot, styled)
+            refreshPreview(styled)
         }
         val unused = pending.asSequence().count()
         message = listOfNotNull(

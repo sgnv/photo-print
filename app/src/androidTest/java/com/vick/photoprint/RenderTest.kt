@@ -13,6 +13,7 @@ import com.vick.photoprint.data.PhotoStore
 import com.vick.photoprint.data.ProjectStore
 import com.vick.photoprint.model.Collage
 import com.vick.photoprint.model.Crop
+import com.vick.photoprint.model.DateStyle
 import com.vick.photoprint.model.PhotoItem
 import com.vick.photoprint.model.Template
 import com.vick.photoprint.render.SheetRenderer
@@ -27,7 +28,7 @@ import java.time.LocalDate
 class RenderTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private val fonts = FontStore(context)
-    private val renderer = SheetRenderer(fonts.stampFace, fonts::face)
+    private val renderer = SheetRenderer(fonts.stampFace, fonts.inkFace, fonts::face)
     private val photo = PhotoItem("t", "t", 400, 300, date = 20000, fileDate = 20000)
 
     @Test fun captionInkStaysInTheBottomBorder() {
@@ -48,7 +49,7 @@ class RenderTest {
         for (t in Template.entries) {
             val ppi = 200f
             fun draw(caption: String) = Bitmap.createBitmap((t.cardWidth * ppi).toInt(), (t.cardHeight * ppi).toInt(), Bitmap.Config.ARGB_8888)
-                .also { renderer.drawCard(Canvas(it), t, photo.copy(showDate = false, caption = caption), ppi, false, black) }
+                .also { renderer.drawCard(Canvas(it), t, photo.copy(dateStyle = DateStyle.OFF, caption = caption), ppi, false, black) }
             val with = pixels(draw("ผู้ใหญ่ที่นี่ Hello"))
             val without = pixels(draw(""))
             val width = (t.cardWidth * ppi).toInt()
@@ -58,13 +59,40 @@ class RenderTest {
         }
     }
 
+    /** The ink date must stay in its own area, off the photo and clear of the caption. */
+    @Test fun inkDateStaysInItsArea() {
+        for (t in Template.entries) {
+            val ppi = 200f
+            val width = (t.cardWidth * ppi).toInt()
+            fun draw(style: DateStyle) = Bitmap.createBitmap(width, (t.cardHeight * ppi).toInt(), Bitmap.Config.ARGB_8888)
+                .also { renderer.drawCard(Canvas(it), t, photo.copy(dateStyle = style), ppi, false, null) }
+            val plain = pixels(draw(DateStyle.OFF))
+            assertTrue(plain.all { it == Color.WHITE })
+            val inked = pixels(draw(DateStyle.INK))
+            val changed = inked.indices.filter { inked[it] != Color.WHITE }
+            assertTrue(changed.isNotEmpty())
+            val a = t.inkDateArea
+            assertTrue(changed.all { a.contains((it % width + 0.5f) / ppi, (it / width + 0.5f) / ppi) })
+        }
+    }
+
+    @Test fun olderSavedCollagesKeepTheirDates() {
+        val json = ProjectStore.toJson(Collage(2, true, listOf(photo, photo, null, null)))
+        json.remove("newDateStyle")
+        val slots = json.getJSONArray("slots")
+        for (i in 0..1) slots.getJSONObject(i).apply { remove("dateStyle"); put("showDate", i == 0) }
+        val c = ProjectStore.fromJson(json)
+        assertEquals(listOf(DateStyle.FILM, DateStyle.OFF), c.visibleSlots.map { it!!.dateStyle })
+        assertEquals(DateStyle.FILM, c.newDateStyle)
+    }
+
     @Test fun rotationTurnsClockwiseAndFillsTheFrame() {
         // Left half red, right half green. A quarter turn clockwise puts red on top.
         val b = Bitmap.createBitmap(400, 300, Bitmap.Config.ARGB_8888)
         b.setPixels(IntArray(400 * 300) { if (it % 400 < 200) Color.RED else Color.GREEN }, 0, 400, 0, 0, 400, 300)
         val t = Template.TWO_PORTRAIT
         val out = Bitmap.createBitmap(300, 400, Bitmap.Config.ARGB_8888)
-        renderer.drawCard(Canvas(out), t, photo.copy(quarterTurns = 1, showDate = false), 100f, false, b)
+        renderer.drawCard(Canvas(out), t, photo.copy(quarterTurns = 1, dateStyle = DateStyle.OFF), 100f, false, b)
         assertEquals(Color.RED, out.getPixel(150, 60))
         assertEquals(Color.GREEN, out.getPixel(150, 300))
         assertEquals(Color.RED, out.getPixel(21, 21))
@@ -94,7 +122,8 @@ class RenderTest {
     @Test fun collageSurvivesSaving() {
         val c = Collage(
             4, false,
-            listOf(photo.copy(caption = "สวัสดี \"x\"", crop = Crop(2.5f, 0.3f, 0.7f), lutId = "Warm.cube", lutStrength = 0.4f, quarterTurns = 3), null, photo, null),
+            listOf(photo.copy(caption = "สวัสดี \"x\"", crop = Crop(2.5f, 0.3f, 0.7f), lutId = "Warm.cube", lutStrength = 0.4f, quarterTurns = 3, dateStyle = DateStyle.INK), null, photo, null),
+            DateStyle.OFF,
         )
         for (n in Template.counts) c.copy(count = n).let { assertEquals(it, ProjectStore.fromJson(ProjectStore.toJson(it))) }
     }

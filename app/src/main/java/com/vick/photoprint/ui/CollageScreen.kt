@@ -169,7 +169,7 @@ private fun SheetScreen(vm: CollageViewModel, snackbar: SnackbarHostState, onEdi
 }
 
 @Composable
-private fun Choice(
+internal fun Choice(
     options: List<String>, selected: Int, modifier: Modifier, spoken: List<String> = options, onSelect: (Int) -> Unit,
 ) {
     SingleChoiceSegmentedButtonRow(modifier) {
