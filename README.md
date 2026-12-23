@@ -17,13 +17,13 @@ Needs Android SDK 37 and JDK 17 or newer. In PowerShell, using the Java that shi
 
 ```powershell
 $env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
-.\gradlew.bat :app:assembleDebug
+.\gradlew.bat :app:assembleRelease
 ```
 
-The app is written to `app/build/outputs/apk/debug/app-debug.apk`. Copy it to the phone and open it, or install over USB:
+This is the optimised build; the debug build applies filters much more slowly. It is signed with this PC's debug key, so keep building on the same PC to update an installed copy. The app is written to `app/build/outputs/apk/release/app-release.apk`. Copy it to the phone and open it, or install over USB:
 
 ```powershell
-& "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe" install -r app\build\outputs\apk\debug\app-debug.apk
+& "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe" install -r app\build\outputs\apk\release\app-release.apk
 ```
 
 ## Test
