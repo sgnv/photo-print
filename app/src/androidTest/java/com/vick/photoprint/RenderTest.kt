@@ -96,6 +96,6 @@ class RenderTest {
             4, false,
             listOf(photo.copy(caption = "สวัสดี \"x\"", crop = Crop(2.5f, 0.3f, 0.7f), lutId = "Warm.cube", lutStrength = 0.4f, quarterTurns = 3), null, photo, null),
         )
-        assertEquals(c, ProjectStore.fromJson(ProjectStore.toJson(c)))
+        for (n in Template.counts) c.copy(count = n).let { assertEquals(it, ProjectStore.fromJson(ProjectStore.toJson(it))) }
     }
 }

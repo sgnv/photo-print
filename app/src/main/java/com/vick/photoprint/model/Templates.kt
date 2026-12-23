@@ -8,7 +8,7 @@ data class Box(val left: Float, val top: Float, val width: Float, val height: Fl
     fun contains(x: Float, y: Float) = x >= left && x < right && y >= top && y < bottom
 }
 
-/** A 4x6 sheet split into equal polaroid cards. All sizes are in inches. */
+/** A 4x6 sheet holding one polaroid card, or split into equal ones. All sizes are in inches. */
 enum class Template(
     val count: Int,
     val portrait: Boolean,
@@ -19,6 +19,8 @@ enum class Template(
     val border: Float,
     val bottomBorder: Float,
 ) {
+    ONE_PORTRAIT(1, true, 4f, 6f, 1, 1, 0.2f, 0.7f),
+    ONE_LANDSCAPE(1, false, 6f, 4f, 1, 1, 0.2f, 0.6f),
     TWO_PORTRAIT(2, true, 6f, 4f, 2, 1, 0.2f, 0.7f),
     TWO_LANDSCAPE(2, false, 4f, 6f, 1, 2, 0.2f, 0.6f),
     FOUR_PORTRAIT(4, true, 4f, 6f, 2, 2, 0.13f, 0.5f),
@@ -47,6 +49,9 @@ enum class Template(
     fun cardAt(x: Float, y: Float): Int? = (0 until count).firstOrNull { card(it).contains(x, y) }
 
     companion object {
+        /** The photo counts on offer, smallest first. */
+        val counts = entries.map { it.count }.distinct()
+
         fun of(count: Int, portrait: Boolean) =
             entries.first { it.count == count && it.portrait == portrait }
     }

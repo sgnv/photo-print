@@ -38,7 +38,7 @@ class SheetRenderer(private val stampFace: Typeface, private val captionFace: (S
             val card = t.card(i)
             canvas.save()
             canvas.translate(card.left * pxPerInch, card.top * pxPerInch)
-            drawCard(canvas, t, photo, pxPerInch, editing, photo?.let(bitmapFor))
+            drawCard(canvas, t, photo, pxPerInch, editing, photo?.let(bitmapFor), i)
             canvas.restore()
         }
         drawCutGuides(canvas, t, pxPerInch)
@@ -54,26 +54,28 @@ class SheetRenderer(private val stampFace: Typeface, private val captionFace: (S
         for (y in t.horizontalCuts) for (x in dots(t.sheetWidth)) canvas.drawPoint(x, y * ppi, paint)
     }
 
+    /** @param slot picks the colour of an empty card's placeholder; it has no effect unless [editing]. */
     fun drawCard(
         canvas: Canvas, t: Template, photo: PhotoItem?, ppi: Float, editing: Boolean, bitmap: Bitmap?,
+        slot: Int = 0,
     ) {
         canvas.drawRect(
             0f, 0f, t.cardWidth * ppi, t.cardHeight * ppi, Paint().apply { color = Color.WHITE },
         )
         val frame = t.frame.px(ppi)
-        if (editing) drawEditingAids(canvas, t, ppi, frame, empty = photo == null)
+        if (editing) drawEditingAids(canvas, t, ppi, frame, if (photo == null) PLACEHOLDERS[slot % PLACEHOLDERS.size] else null)
         if (photo == null) return
         if (bitmap != null) drawPhoto(canvas, photo, bitmap, frame)
         if (photo.showDate) drawDate(canvas, photo.date, frame)
         drawCaption(canvas, photo, t.captionArea.px(ppi))
     }
 
-    private fun drawEditingAids(canvas: Canvas, t: Template, ppi: Float, frame: RectF, empty: Boolean) {
-        canvas.drawRect(frame, Paint().apply { color = 0xFFE3E4E6.toInt() })
-        if (empty) {
+    private fun drawEditingAids(canvas: Canvas, t: Template, ppi: Float, frame: RectF, empty: Placeholder?) {
+        canvas.drawRect(frame, Paint().apply { color = empty?.fill ?: 0xFFE3E4E6.toInt() })
+        if (empty != null) {
             val arm = min(frame.width(), frame.height()) * 0.09f
             val plus = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = 0xFF7B7F85.toInt(); strokeWidth = arm * 0.2f; strokeCap = Paint.Cap.ROUND
+                color = empty.plus; strokeWidth = arm * 0.2f; strokeCap = Paint.Cap.ROUND
             }
             canvas.drawLine(frame.centerX() - arm, frame.centerY(), frame.centerX() + arm, frame.centerY(), plus)
             canvas.drawLine(frame.centerX(), frame.centerY() - arm, frame.centerX(), frame.centerY() + arm, plus)
@@ -186,7 +188,17 @@ class SheetRenderer(private val stampFace: Typeface, private val captionFace: (S
 
     private fun Box.px(ppi: Float) = RectF(left * ppi, top * ppi, right * ppi, bottom * ppi)
 
+    private class Placeholder(val fill: Int, val plus: Int)
+
     private companion object {
+        /** Blue, red, yellow and green, by slot. On screen only. */
+        val PLACEHOLDERS = listOf(
+            Placeholder(0xFFD2E3FC.toInt(), 0xFF1A73E8.toInt()),
+            Placeholder(0xFFFAD2CF.toInt(), 0xFFD93025.toInt()),
+            Placeholder(0xFFFEEFC3.toInt(), 0xFFB06000.toInt()),
+            Placeholder(0xFFCEEAD6.toInt(), 0xFF188038.toInt()),
+        )
+
         /** Size and spacing of the cutting guide dots, in inches. */
         const val CUT_DOT = 0.012f
         const val CUT_SPACING = 0.05f

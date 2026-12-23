@@ -1,13 +1,13 @@
 # Photo Print
 
-Android app that lays out 2 or 4 photos as polaroid cards on a 4×6 inch sheet and saves a print-ready JPEG (600 dpi).
+Android app that lays out 1, 2 or 4 photos as polaroid cards on a 4×6 inch sheet and saves a print-ready JPEG (600 dpi).
 
-- **Layouts:** 2 or 4 photos, portrait or landscape cards.
+- **Layouts:** 1, 2 or 4 photos, portrait or landscape cards.
 - **Each photo:** pinch to crop, rotate, `.cube` filter with strength, orange film date (`'26 12 23`), caption in the white border below the photo.
 - **Filters:** import a `.cube` file, or a `.zip` of them. Search by name, and apply one filter to all photos. Other LUT formats are skipped and reported.
 - **Fonts:** eight bundled fonts with Thai and Latin; import your own TTF/OTF.
 - **Date:** the camera's date taken, else the file's modified date, else today. Android does not reliably expose a file's creation date.
-- **Export:** saved to `Pictures/PhotoPrint`, with dotted cutting guides between the cards, then Share or Print.
+- **Export:** saved to `Pictures/PhotoPrint`, with dotted cutting guides between the cards if there is more than one, then Share or Print.
 
 Needs Android 10 or newer. Uses no internet or storage permission.
 

@@ -31,7 +31,7 @@ data class PhotoItem(
 data class Collage(
     val count: Int = 2,
     val portrait: Boolean = true,
-    /** Always [MAX_PHOTOS] long, so photos 3 and 4 survive a switch to the 2-photo template. */
+    /** Always [MAX_PHOTOS] long, so hidden photos survive a switch to a template with fewer cards. */
     val slots: List<PhotoItem?> = List(MAX_PHOTOS) { null },
 ) {
     val template get() = Template.of(count, portrait)

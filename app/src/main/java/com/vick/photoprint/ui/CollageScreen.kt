@@ -24,14 +24,15 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -45,6 +46,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
@@ -54,6 +56,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.print.PrintHelper
+import com.vick.photoprint.model.Template
 
 private val IMAGES = arrayOf("image/*")
 
@@ -92,20 +95,24 @@ private fun SheetScreen(vm: CollageViewModel, snackbar: SnackbarHostState, onEdi
     val pickMany = rememberLauncherForActivityResult(OpenMultipleDocuments()) { if (it.isNotEmpty()) vm.addPhotos(it) }
 
     Scaffold(
-        topBar = { TopAppBar(title = { Text("Photo Print") }) },
+        topBar = { TopAppBar(title = { Text("Photo Print") }, expandedHeight = 48.dp) },
         snackbarHost = { SnackbarHost(snackbar) },
     ) { insets ->
         Column(
-            Modifier.padding(insets).fillMaxSize().padding(horizontal = 20.dp).padding(bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            // White continues behind the navigation bar, below the controls.
+            Modifier.background(MaterialTheme.colorScheme.surface).padding(insets).fillMaxSize(),
         ) {
-            Box(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) {
+            Box(
+                Modifier.weight(1f).fillMaxWidth().background(MaterialTheme.colorScheme.background).padding(16.dp),
+                Alignment.Center,
+            ) {
                 Canvas(
                     Modifier
                         .aspectRatio(
                             template.sheetWidth / template.sheetHeight,
                             matchHeightConstraintsFirst = template.sheetHeight > template.sheetWidth,
                         )
+                        .shadow(2.dp)
                         .semantics { contentDescription = "Sheet preview. Tap a card to add or edit its photo." }
                         .pointerInput(template) {
                             detectTapGestures { p ->
@@ -124,19 +131,30 @@ private fun SheetScreen(vm: CollageViewModel, snackbar: SnackbarHostState, onEdi
                     }
                 }
             }
-            Text(
-                if (emptyCount > 0) "Tap + to add a photo" else "Tap a photo to crop, filter, date or caption it",
-                Modifier.align(Alignment.CenterHorizontally),
-                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Choice(listOf("2 photos", "4 photos"), if (collage.count == 2) 0 else 1) { vm.setTemplate(count = if (it == 0) 2 else 4) }
-            Choice(listOf("Portrait", "Landscape"), if (collage.portrait) 0 else 1) { vm.setTemplate(portrait = it == 0) }
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedButton({ pickMany.launch(IMAGES) }, Modifier.weight(1f), enabled = emptyCount > 0) { Text("Add photos") }
-                Button(
-                    { if (emptyCount > 0) confirmEmpty = true else vm.export() },
-                    Modifier.weight(1f), enabled = emptyCount < collage.count,
-                ) { Text("Export") }
+            Column(Modifier.padding(16.dp, 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    if (emptyCount > 0) "Tap + to add a photo" else "Tap a photo to crop, filter, date or caption it",
+                    Modifier.align(Alignment.CenterHorizontally),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Choice(
+                        Template.counts.map(Int::toString), Template.counts.indexOf(collage.count), Modifier.weight(4f),
+                        spoken = Template.counts.map { if (it == 1) "1 photo" else "$it photos" },
+                    ) { vm.setTemplate(count = Template.counts[it]) }
+                    AccentTheme(Accent.Green) {
+                        Choice(listOf("Portrait", "Landscape"), if (collage.portrait) 0 else 1, Modifier.weight(7f)) {
+                            vm.setTemplate(portrait = it == 0)
+                        }
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilledTonalButton({ pickMany.launch(IMAGES) }, Modifier.weight(1f), enabled = emptyCount > 0) { Text("Add photos") }
+                    Button(
+                        { if (emptyCount > 0) confirmEmpty = true else vm.export() },
+                        Modifier.weight(1f), enabled = emptyCount < collage.count,
+                    ) { Text("Export") }
+                }
             }
         }
     }
@@ -151,10 +169,15 @@ private fun SheetScreen(vm: CollageViewModel, snackbar: SnackbarHostState, onEdi
 }
 
 @Composable
-private fun Choice(options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
-    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+private fun Choice(
+    options: List<String>, selected: Int, modifier: Modifier, spoken: List<String> = options, onSelect: (Int) -> Unit,
+) {
+    SingleChoiceSegmentedButtonRow(modifier) {
         options.forEachIndexed { i, label ->
-            SegmentedButton(i == selected, { onSelect(i) }, SegmentedButtonDefaults.itemShape(i, options.size)) { Text(label) }
+            SegmentedButton(
+                i == selected, { onSelect(i) }, SegmentedButtonDefaults.itemShape(i, options.size),
+                Modifier.semantics { contentDescription = spoken[i] }, icon = {},
+            ) { Text(label, maxLines = 1) }
         }
     }
 }
@@ -162,13 +185,18 @@ private fun Choice(options: List<String>, selected: Int, onSelect: (Int) -> Unit
 @Composable
 private fun BusyOverlay(label: String) {
     Box(
-        Modifier.fillMaxSize().background(Color(0xB3000000))
+        Modifier.fillMaxSize().background(Color(0x66000000))
             .clickable(remember { MutableInteractionSource() }, indication = null) {},
         Alignment.Center,
     ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            CircularProgressIndicator()
-            Text(label, color = Color.White)
+        Surface(shape = MaterialTheme.shapes.large, shadowElevation = 6.dp) {
+            Column(
+                Modifier.padding(24.dp, 20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                CircularProgressIndicator()
+                Text(label)
+            }
         }
     }
 }

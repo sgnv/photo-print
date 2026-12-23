@@ -18,7 +18,9 @@ class LayoutTest {
     private val e = 0.001f
 
     @Test fun cardsFillTheSheetAndFramesMatchThePlan() {
+        assertEquals(listOf(1, 2, 4), Template.counts)
         val frames = mapOf(
+            Template.ONE_PORTRAIT to (3.6f to 5.1f), Template.ONE_LANDSCAPE to (5.6f to 3.2f),
             Template.TWO_PORTRAIT to (2.6f to 3.1f), Template.TWO_LANDSCAPE to (3.6f to 2.2f),
             Template.FOUR_PORTRAIT to (1.74f to 2.37f), Template.FOUR_LANDSCAPE to (2.74f to 1.47f),
         )

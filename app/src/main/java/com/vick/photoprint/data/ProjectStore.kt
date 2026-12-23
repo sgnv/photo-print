@@ -5,6 +5,7 @@ import android.util.AtomicFile
 import com.vick.photoprint.model.Collage
 import com.vick.photoprint.model.Crop
 import com.vick.photoprint.model.PhotoItem
+import com.vick.photoprint.model.Template
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -44,7 +45,7 @@ class ProjectStore(context: Context) {
         fun fromJson(o: JSONObject): Collage {
             val a = o.getJSONArray("slots")
             return Collage(
-                count = if (o.getInt("count") == 4) 4 else 2,
+                count = o.getInt("count").takeIf { it in Template.counts } ?: 2,
                 portrait = o.getBoolean("portrait"),
                 slots = List(Collage.MAX_PHOTOS) { a.optJSONObject(it)?.let(::photo) },
             )

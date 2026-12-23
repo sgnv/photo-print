@@ -7,6 +7,7 @@ import androidx.activity.result.contract.ActivityResultContracts.OpenDocument
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,9 +29,11 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -38,6 +41,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -60,6 +64,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
@@ -68,6 +73,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.vick.photoprint.lut.searchFilters
@@ -77,6 +83,8 @@ import com.vick.photoprint.render.CropMath
 import com.vick.photoprint.render.FilmDate
 
 private const val DAY_MS = 86_400_000L
+
+private val TABS = listOf("Crop" to Accent.Blue, "Filter" to Accent.Green, "Date" to Accent.Amber, "Text" to Accent.Red)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -90,29 +98,41 @@ fun EditPhotoScreen(vm: CollageViewModel, slot: Int, photo: PhotoItem, snackbar:
             TopAppBar(
                 title = { Text("Photo ${slot + 1}") },
                 actions = { TextButton(onDone) { Text("Done") } },
+                expandedHeight = 48.dp,
             )
         },
         snackbarHost = { SnackbarHost(snackbar) },
     ) { insets ->
-        Column(Modifier.padding(insets).consumeWindowInsets(insets).imePadding().fillMaxSize()) {
-            CardPreview(vm, photo, tab == 0, edit, Modifier.weight(1f).fillMaxWidth().padding(16.dp))
-            PrimaryTabRow(tab) {
-                listOf("Crop", "Filter", "Date", "Text").forEachIndexed { i, label ->
-                    Tab(
-                        tab == i, { tab = i }, text = { Text(label) },
-                        unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+        Column(
+            // White continues behind the navigation bar, below the controls.
+            Modifier.background(MaterialTheme.colorScheme.surface)
+                .padding(insets).consumeWindowInsets(insets).imePadding().fillMaxSize(),
+        ) {
+            CardPreview(
+                vm, photo, tab == 0, edit,
+                Modifier.weight(1f).fillMaxWidth().background(MaterialTheme.colorScheme.background).padding(16.dp),
+            )
+            AccentTheme(TABS[tab].second) {
+                PrimaryTabRow(tab) {
+                    TABS.forEachIndexed { i, (label, accent) ->
+                        Tab(
+                            tab == i, { tab = i },
+                            text = { Text(label, fontWeight = if (tab == i) FontWeight.Bold else FontWeight.Medium) },
+                            selectedContentColor = accent.strong, unselectedContentColor = accent.strong,
+                        )
+                    }
                 }
-            }
-            Column(
-                Modifier.fillMaxWidth().height(if (tab == 1 && vm.lutIds.isNotEmpty()) 334.dp else 228.dp).verticalScroll(rememberScrollState()).padding(vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                when (tab) {
-                    0 -> CropTab(vm, slot, photo, edit, onDone)
-                    1 -> FilterTab(vm, photo, edit)
-                    2 -> DateTab(photo, edit)
-                    3 -> TextTab(vm, slot, photo, edit)
+                Column(
+                    Modifier.fillMaxWidth().height(if (tab == 1 && vm.lutIds.isNotEmpty()) 308.dp else 204.dp)
+                        .verticalScroll(rememberScrollState()).padding(vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    when (tab) {
+                        0 -> CropTab(vm, slot, photo, edit, onDone)
+                        1 -> FilterTab(vm, photo, edit)
+                        2 -> DateTab(photo, edit)
+                        3 -> TextTab(vm, slot, photo, edit)
+                    }
                 }
             }
         }
@@ -129,6 +149,7 @@ private fun CardPreview(
     Box(modifier, Alignment.Center) {
         Canvas(
             Modifier.aspectRatio(aspect, matchHeightConstraintsFirst = aspect < 1f)
+                .shadow(2.dp)
                 .semantics { contentDescription = "Card preview" }
                 .pointerInput(photo.id, t, canCrop) {
                     if (!canCrop) return@pointerInput
@@ -154,7 +175,7 @@ private fun CardPreview(
     }
 }
 
-private val side = Modifier.padding(horizontal = 20.dp)
+private val side = Modifier.padding(horizontal = 16.dp)
 
 @Composable
 private fun CropTab(
@@ -172,13 +193,13 @@ private fun CropTab(
             )
         }
     }
-    Row(side.fillMaxWidth(), Arrangement.spacedBy(10.dp)) {
-        OutlinedButton({ edit { it.copy(quarterTurns = (it.quarterTurns + 1) % 4, crop = Crop()) } }, Modifier.weight(1f)) { Text("Rotate") }
-        OutlinedButton({ edit { it.copy(quarterTurns = 0, crop = Crop()) } }, Modifier.weight(1f)) { Text("Reset") }
+    Row(side.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
+        FilledTonalButton({ edit { it.copy(quarterTurns = (it.quarterTurns + 1) % 4, crop = Crop()) } }, Modifier.weight(1f)) { Text("Rotate") }
+        FilledTonalButton({ edit { it.copy(quarterTurns = 0, crop = Crop()) } }, Modifier.weight(1f)) { Text("Reset") }
     }
-    Row(side.fillMaxWidth(), Arrangement.spacedBy(10.dp)) {
+    Row(side.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
         TextButton({ replace.launch(arrayOf("image/*")) }, Modifier.weight(1f)) { Text("Replace photo") }
-        TextButton({ onDone(); vm.remove(slot) }, Modifier.weight(1f)) { Text("Remove photo") }
+        TextButton({ onDone(); vm.remove(slot) }, Modifier.weight(1f), colors = dangerColors()) { Text("Remove photo") }
     }
 }
 
@@ -197,7 +218,7 @@ private fun FilterTab(vm: CollageViewModel, photo: PhotoItem, edit: ((PhotoItem)
         val found = remember(vm.lutIds, query) { searchFilters(vm.lutIds, query) }
         val list = rememberLazyListState()
         LaunchedEffect(query) { list.scrollToItem(0) }
-        Row(side.fillMaxWidth(), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+        Row(side.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
             OutlinedTextField(
                 query, { query = it }, Modifier.weight(1f), placeholder = { Text("Search filters") }, singleLine = true,
                 trailingIcon = if (query.isEmpty()) null else {
@@ -208,8 +229,8 @@ private fun FilterTab(vm: CollageViewModel, photo: PhotoItem, edit: ((PhotoItem)
         }
         LazyRow(
             state = list,
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 20.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             item(key = "") { FilterTile(vm, photo, null, photo.lutId == null) { edit { it.copy(lutId = null) } } }
             items(found, key = { it }) { id ->
@@ -222,19 +243,19 @@ private fun FilterTab(vm: CollageViewModel, photo: PhotoItem, edit: ((PhotoItem)
         ) { v -> edit { it.copy(lutStrength = v) } }
     }
     val all = vm.collage.visibleSlots.filterNotNull()
-    Row(side.fillMaxWidth(), Arrangement.spacedBy(10.dp)) {
+    Row(side.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
         if (all.size > 1 && (vm.lutIds.isNotEmpty() || photo.lutId != null)) OutlinedButton(
             { vm.applyFilterToAll(photo) }, Modifier.weight(1f),
             enabled = all.any { it.lutId != photo.lutId || (it.lutId != null && it.lutStrength != photo.lutStrength) },
         ) { Text("Apply to all") }
-        photo.lutId?.let { id -> TextButton({ confirmDelete = id }, Modifier.weight(1f)) { Text("Delete filter") } }
+        photo.lutId?.let { id -> TextButton({ confirmDelete = id }, Modifier.weight(1f), colors = dangerColors()) { Text("Delete filter") } }
     }
     confirmDelete?.let { id ->
         AlertDialog(
             onDismissRequest = { confirmDelete = null },
             title = { Text("Delete this filter?") },
             text = { Text("\"${id.removeSuffix(".cube")}\" will be removed from the app and from every photo using it.") },
-            confirmButton = { TextButton({ confirmDelete = null; vm.deleteLut(id) }) { Text("Delete") } },
+            confirmButton = { TextButton({ confirmDelete = null; vm.deleteLut(id) }, colors = dangerColors()) { Text("Delete") } },
             dismissButton = { TextButton({ confirmDelete = null }) { Text("Cancel") } },
         )
     }
@@ -300,7 +321,7 @@ private fun TextTab(vm: CollageViewModel, slot: Int, photo: PhotoItem, edit: ((P
         side.fillMaxWidth(), label = { Text("Caption under the photo") }, singleLine = true,
     )
     LazyRow(
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 20.dp),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         items(vm.fontChoices, key = { it.id }) { font ->
@@ -320,20 +341,28 @@ private fun TextTab(vm: CollageViewModel, slot: Int, photo: PhotoItem, edit: ((P
 @Composable
 private fun Tile(selected: Boolean, onClick: () -> Unit, content: @Composable () -> Unit) = Surface(
     selected, onClick, Modifier, shape = MaterialTheme.shapes.small,
-    color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-    border = if (selected) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
+    color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+    border = if (selected) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     content = content,
 )
 
+/** For buttons that remove something. */
+@Composable
+private fun dangerColors() = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
+
 @Composable
 private fun Hint(text: String) =
-    Text(text, side, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text(text, side, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
 @Composable
 private fun LabeledSlider(label: String, value: Float, range: ClosedFloatingPointRange<Float>, shown: String, onChange: (Float) -> Unit) {
     Row(side.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
         Text(label, Modifier.width(66.dp), style = MaterialTheme.typography.labelLarge)
-        Slider(value, onChange, Modifier.weight(1f).semantics { contentDescription = label }, valueRange = range)
+        Slider(
+            value, onChange, Modifier.weight(1f).semantics { contentDescription = label }, valueRange = range,
+            // The pale accent alone is too faint for a track on white.
+            colors = SliderDefaults.colors(inactiveTrackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.24f)),
+        )
         Text(shown, Modifier.width(44.dp), style = MaterialTheme.typography.labelMedium)
     }
 }
