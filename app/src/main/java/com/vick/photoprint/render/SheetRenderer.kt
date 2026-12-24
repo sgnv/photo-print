@@ -42,13 +42,23 @@ class SheetRenderer(
             Paint().apply { color = Color.WHITE },
         )
         collage.visibleSlots.forEachIndexed { i, photo ->
-            val card = t.card(i)
-            canvas.save()
-            canvas.translate(card.left * pxPerInch, card.top * pxPerInch)
-            drawCard(canvas, t, photo, pxPerInch, editing, photo?.let(bitmapFor), i)
-            canvas.restore()
+            drawCardOnSheet(canvas, collage, i, pxPerInch, editing, photo?.let(bitmapFor))
         }
         drawCutGuides(canvas, t, pxPerInch)
+    }
+
+    /** Draws the card of [slot] at its place on the sheet, turned sideways if it has to be. */
+    fun drawCardOnSheet(canvas: Canvas, collage: Collage, slot: Int, ppi: Float, editing: Boolean, bitmap: Bitmap?) {
+        val photo = collage.slots[slot]
+        val cell = collage.template.card(slot)
+        canvas.save()
+        canvas.translate(cell.left * ppi, cell.top * ppi)
+        if (collage.isSideways(photo)) {
+            canvas.translate(0f, cell.height * ppi)
+            canvas.rotate(-90f)
+        }
+        drawCard(canvas, collage.cardTemplate(photo), photo, ppi, editing, bitmap, slot)
+        canvas.restore()
     }
 
     /** Dotted lines between the cards. Draw them last: every card paints its own white background. */

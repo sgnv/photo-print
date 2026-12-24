@@ -65,8 +65,15 @@ class CollageViewModel(app: Application) : AndroidViewModel(app) {
 
     fun fontFace(id: String) = fonts.face(id)
 
-    fun setTemplate(count: Int = collage.count, portrait: Boolean = collage.portrait) =
-        change(collage.copy(count = count, portrait = portrait))
+    fun setCount(count: Int) = change(collage.copy(count = count))
+
+    /** Gives every photo in the current layout the same card shape. */
+    fun setAllPortrait(portrait: Boolean) = change(
+        collage.copy(
+            portrait = portrait,
+            slots = collage.slots.mapIndexed { i, p -> if (i < collage.count) p?.copy(portrait = portrait) else p },
+        ),
+    )
 
     fun edit(slot: Int, block: (PhotoItem) -> PhotoItem) {
         val old = collage.slots[slot] ?: return
@@ -99,6 +106,9 @@ class CollageViewModel(app: Application) : AndroidViewModel(app) {
         bases.remove(old.file)
         // The file itself is cleaned up at the next start.
     }
+
+    /** Empties the sheet, including photos hidden by a layout with fewer cards. */
+    fun clearAll() = collage.slots.indices.forEach(::remove)
 
     /** Puts one photo in [slot], keeping the caption and style if it replaces another. */
     fun setPhoto(slot: Int, uri: Uri) = work("Opening photo") {

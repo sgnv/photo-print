@@ -43,18 +43,20 @@ class ProjectStore(context: Context) {
             .put("lutId", p.lutId ?: JSONObject.NULL).put("lutStrength", p.lutStrength.toDouble())
             .put("dateStyle", p.dateStyle.name).put("date", p.date).put("fileDate", p.fileDate)
             .put("caption", p.caption).put("fontId", p.fontId).put("textScale", p.textScale.toDouble())
+            .put("portrait", p.portrait)
 
         fun fromJson(o: JSONObject): Collage {
             val a = o.getJSONArray("slots")
+            val portrait = o.getBoolean("portrait")
             return Collage(
                 count = o.getInt("count").takeIf { it in Template.counts } ?: 2,
-                portrait = o.getBoolean("portrait"),
-                slots = List(Collage.MAX_PHOTOS) { a.optJSONObject(it)?.let(::photo) },
+                portrait = portrait,
+                slots = List(Collage.MAX_PHOTOS) { a.optJSONObject(it)?.let { p -> photo(p, portrait) } },
                 newDateStyle = o.dateStyle("newDateStyle") ?: DateStyle.FILM,
             )
         }
 
-        private fun photo(o: JSONObject) = PhotoItem(
+        private fun photo(o: JSONObject, sheetPortrait: Boolean) = PhotoItem(
             id = o.getString("id"), file = o.getString("file"),
             width = o.getInt("width"), height = o.getInt("height"),
             quarterTurns = o.getInt("quarterTurns"),
@@ -65,6 +67,8 @@ class ProjectStore(context: Context) {
             dateStyle = o.dateStyle("dateStyle") ?: if (o.optBoolean("showDate", true)) DateStyle.FILM else DateStyle.OFF,
             date = o.getLong("date"), fileDate = o.getLong("fileDate"),
             caption = o.getString("caption"), fontId = o.getString("fontId"), textScale = o.float("textScale"),
+            // Older versions had one setting for the whole sheet.
+            portrait = o.optBoolean("portrait", sheetPortrait),
         )
 
         private fun JSONObject.dateStyle(key: String) = DateStyle.entries.find { it.name == optString(key) }

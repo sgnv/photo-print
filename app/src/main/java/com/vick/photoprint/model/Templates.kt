@@ -11,6 +11,9 @@ data class Box(val left: Float, val top: Float, val width: Float, val height: Fl
     fun contains(x: Float, y: Float) = x >= left && x < right && y >= top && y < bottom
 }
 
+/** The parts of a card that can be tapped to edit them. */
+enum class CardPart { PHOTO, DATE, TEXT }
+
 /** A 4x6 sheet holding one polaroid card, or split into equal ones. All sizes are in inches. */
 enum class Template(
     val count: Int,
@@ -68,6 +71,16 @@ enum class Template(
         Box((index % columns) * cardWidth, (index / columns) * cardHeight, cardWidth, cardHeight)
 
     fun cardAt(x: Float, y: Float): Int? = (0 until count).firstOrNull { card(it).contains(x, y) }
+
+    /** What is at a point on the card. The date's area is larger than its digits, to be easy to tap. */
+    fun partAt(x: Float, y: Float, dateStyle: DateStyle): CardPart {
+        val f = frame
+        return when {
+            y >= f.bottom -> if (dateStyle == DateStyle.INK && x >= inkDateArea.left) CardPart.DATE else CardPart.TEXT
+            dateStyle == DateStyle.FILM && x >= f.right - filmDateSize * 8.5f && y >= f.bottom - filmDateSize * 4 -> CardPart.DATE
+            else -> CardPart.PHOTO
+        }
+    }
 
     companion object {
         /** 3 mm: a camera's date is 0.7 mm high on the negative, and a 4x6 print enlarges that 4.2 times. */

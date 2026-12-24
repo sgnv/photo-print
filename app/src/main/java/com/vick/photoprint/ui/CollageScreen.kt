@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -56,6 +57,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.print.PrintHelper
+import com.vick.photoprint.model.CardPart
 import com.vick.photoprint.model.Template
 
 private val IMAGES = arrayOf("image/*")
@@ -64,6 +66,7 @@ private val IMAGES = arrayOf("image/*")
 fun CollageScreen(vm: CollageViewModel) {
     val snackbar = remember { SnackbarHostState() }
     var editing by rememberSaveable { mutableIntStateOf(-1) }
+    var editingPart by rememberSaveable { mutableStateOf(CardPart.PHOTO) }
 
     LaunchedEffect(vm.message) {
         val text = vm.message ?: return@LaunchedEffect
@@ -74,9 +77,9 @@ fun CollageScreen(vm: CollageViewModel) {
     Box(Modifier.fillMaxSize()) {
         val photo = vm.collage.visibleSlots.getOrNull(editing)
         if (photo != null) {
-            EditPhotoScreen(vm, editing, photo, snackbar) { editing = -1 }
+            EditPhotoScreen(vm, editing, photo, editingPart, snackbar) { editing = -1 }
         } else {
-            SheetScreen(vm, snackbar) { editing = it }
+            SheetScreen(vm, snackbar) { slot, part -> editingPart = part; editing = slot }
         }
         vm.busy?.let { BusyOverlay(it) }
     }
@@ -85,17 +88,29 @@ fun CollageScreen(vm: CollageViewModel) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SheetScreen(vm: CollageViewModel, snackbar: SnackbarHostState, onEdit: (Int) -> Unit) {
+private fun SheetScreen(vm: CollageViewModel, snackbar: SnackbarHostState, onEdit: (Int, CardPart) -> Unit) {
     val collage = vm.collage
     val template = collage.template
     val emptyCount = collage.visibleSlots.count { it == null }
     var targetSlot by rememberSaveable { mutableIntStateOf(0) }
     var confirmEmpty by remember { mutableStateOf(false) }
+    var confirmClear by remember { mutableStateOf(false) }
     val pickOne = rememberLauncherForActivityResult(OpenDocument()) { uri -> uri?.let { vm.setPhoto(targetSlot, it) } }
     val pickMany = rememberLauncherForActivityResult(OpenMultipleDocuments()) { if (it.isNotEmpty()) vm.addPhotos(it) }
 
     Scaffold(
-        topBar = { TopAppBar(title = { Text("Photo Print") }, expandedHeight = 48.dp) },
+        topBar = {
+            TopAppBar(
+                title = { Text("Photo Print") },
+                actions = {
+                    TextButton(
+                        { confirmClear = true }, enabled = collage.slots.any { it != null },
+                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                    ) { Text("Clear all") }
+                },
+                expandedHeight = 48.dp,
+            )
+        },
         snackbarHost = { SnackbarHost(snackbar) },
     ) { insets ->
         Column(
@@ -113,12 +128,12 @@ private fun SheetScreen(vm: CollageViewModel, snackbar: SnackbarHostState, onEdi
                             matchHeightConstraintsFirst = template.sheetHeight > template.sheetWidth,
                         )
                         .shadow(2.dp)
-                        .semantics { contentDescription = "Sheet preview. Tap a card to add or edit its photo." }
+                        .semantics { contentDescription = "Sheet preview. Tap a card to add a photo, or to edit its photo, date or text." }
                         .pointerInput(template) {
                             detectTapGestures { p ->
                                 val ppi = size.width / template.sheetWidth
-                                val slot = template.cardAt(p.x / ppi, p.y / ppi) ?: return@detectTapGestures
-                                if (vm.collage.slots[slot] != null) onEdit(slot)
+                                val (slot, part) = vm.collage.hit(p.x / ppi, p.y / ppi) ?: return@detectTapGestures
+                                if (vm.collage.slots[slot] != null) onEdit(slot, part)
                                 else {
                                     targetSlot = slot
                                     pickOne.launch(IMAGES)
@@ -133,7 +148,7 @@ private fun SheetScreen(vm: CollageViewModel, snackbar: SnackbarHostState, onEdi
             }
             Column(Modifier.padding(16.dp, 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    if (emptyCount > 0) "Tap + to add a photo" else "Tap a photo to crop, filter, date or caption it",
+                    if (emptyCount > 0) "Tap + to add a photo" else "Tap a photo, its date or its text to edit it",
                     Modifier.align(Alignment.CenterHorizontally),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -141,11 +156,12 @@ private fun SheetScreen(vm: CollageViewModel, snackbar: SnackbarHostState, onEdi
                     Choice(
                         Template.counts.map(Int::toString), Template.counts.indexOf(collage.count), Modifier.weight(4f),
                         spoken = Template.counts.map { if (it == 1) "1 photo" else "$it photos" },
-                    ) { vm.setTemplate(count = Template.counts[it]) }
+                    ) { vm.setCount(Template.counts[it]) }
                     AccentTheme(Accent.Green) {
-                        Choice(listOf("Portrait", "Landscape"), if (collage.portrait) 0 else 1, Modifier.weight(7f)) {
-                            vm.setTemplate(portrait = it == 0)
-                        }
+                        Choice(
+                            ORIENTATIONS, orientationIndex(collage.commonPortrait), Modifier.weight(7f),
+                            spoken = ORIENTATIONS.map { "All photos ${it.lowercase()}" },
+                        ) { vm.setAllPortrait(it == 0) }
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -159,6 +175,18 @@ private fun SheetScreen(vm: CollageViewModel, snackbar: SnackbarHostState, onEdi
         }
     }
 
+    if (confirmClear) AlertDialog(
+        onDismissRequest = { confirmClear = false },
+        title = { Text("Clear everything?") },
+        text = { Text("All photos, with their text, dates and filter settings, will be removed from the page.") },
+        confirmButton = {
+            TextButton(
+                { confirmClear = false; vm.clearAll() },
+                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+            ) { Text("Clear all") }
+        },
+        dismissButton = { TextButton({ confirmClear = false }) { Text("Cancel") } },
+    )
     if (confirmEmpty) AlertDialog(
         onDismissRequest = { confirmEmpty = false },
         title = { Text("Export with empty spaces?") },
@@ -167,6 +195,11 @@ private fun SheetScreen(vm: CollageViewModel, snackbar: SnackbarHostState, onEdi
         dismissButton = { TextButton({ confirmEmpty = false }) { Text("Cancel") } },
     )
 }
+
+internal val ORIENTATIONS = listOf("Portrait", "Landscape")
+
+/** Position in [ORIENTATIONS], or -1 for a mix of both. */
+internal fun orientationIndex(portrait: Boolean?) = when (portrait) { true -> 0; false -> 1; null -> -1 }
 
 @Composable
 internal fun Choice(

@@ -2,7 +2,8 @@
 
 Android app that lays out 1, 2 or 4 photos as polaroid cards on a 4×6 inch sheet and saves a print-ready JPEG (600 dpi).
 
-- **Layouts:** 1, 2 or 4 photos, portrait or landscape cards.
+- **Layouts:** 1, 2 or 4 photos, portrait or landscape cards. Each new photo's card matches its shape; change it per photo, or for all on the main screen. On a mixed sheet the landscape cards are printed sideways, at full size.
+- **Editing:** tap a photo, its date or its text on the sheet to edit that. *Clear all* empties the sheet.
 - **Each photo:** pinch to crop, rotate, `.cube` filter with strength, date, caption in the white border below the photo.
 - **Filters:** import a `.cube` file, or a `.zip` of them. Search by name, and apply one filter to all photos. Other LUT formats are skipped and reported.
 - **Fonts:** eight bundled fonts with Thai and Latin; import your own TTF/OTF.

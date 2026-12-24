@@ -53,12 +53,8 @@ class Exporter(
         // One photo at a time keeps memory use flat.
         collage.visibleSlots.forEachIndexed { i, photo ->
             if (photo == null) return@forEachIndexed
-            val card = t.card(i)
-            val bitmap = fullQuality(photo, t)
-            canvas.save()
-            canvas.translate(card.left * DPI, card.top * DPI)
-            renderer.drawCard(canvas, t, photo, DPI.toFloat(), false, bitmap)
-            canvas.restore()
+            val bitmap = fullQuality(photo, collage.cardTemplate(photo))
+            renderer.drawCardOnSheet(canvas, collage, i, DPI.toFloat(), false, bitmap)
             bitmap.recycle()
         }
         renderer.drawCutGuides(canvas, t, DPI.toFloat())

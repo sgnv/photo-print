@@ -2,7 +2,11 @@ package com.vick.photoprint
 
 import com.vick.photoprint.data.PhotoDate
 import com.vick.photoprint.export.JpegDpi
+import com.vick.photoprint.model.CardPart
+import com.vick.photoprint.model.Collage
 import com.vick.photoprint.model.Crop
+import com.vick.photoprint.model.DateStyle
+import com.vick.photoprint.model.PhotoItem
 import com.vick.photoprint.model.Template
 import com.vick.photoprint.render.CropMath
 import com.vick.photoprint.render.FilmDate
@@ -53,6 +57,69 @@ class LayoutTest {
                 assertTrue(t.horizontalCuts.none { it > c.top + b.top - 0.05f && it < c.top + b.bottom + 0.05f })
             }
         }
+    }
+
+    private fun photo(portrait: Boolean, style: DateStyle = DateStyle.FILM) =
+        PhotoItem("p", "p", 400, 300, date = 0, fileDate = 0, dateStyle = style, portrait = portrait)
+
+    private fun sheet(count: Int, vararg photos: PhotoItem?, portrait: Boolean = true) =
+        Collage(count, portrait, List(Collage.MAX_PHOTOS) { photos.getOrNull(it) })
+
+    @Test fun newPhotosMatchTheirOwnShape() {
+        fun p(w: Int, h: Int) = PhotoItem("p", "p", w, h, date = 0, fileDate = 0).portrait
+        assertEquals(listOf(false, true, true), listOf(p(400, 300), p(300, 400), p(300, 300)))
+    }
+
+    @Test fun photosDecideTheSheetShape() {
+        val tall = photo(true)
+        val wide = photo(false)
+        assertEquals(Template.TWO_PORTRAIT, sheet(2, tall, tall, portrait = false).template)
+        assertEquals(Template.TWO_LANDSCAPE, sheet(2, wide, wide).template)
+        assertEquals(Template.TWO_LANDSCAPE, sheet(2, wide, null).template)
+        assertEquals(Template.TWO_LANDSCAPE, sheet(2, portrait = false).template)
+        // The third photo is hidden, so it has no say.
+        assertEquals(Template.TWO_LANDSCAPE, sheet(2, wide, wide, tall).template)
+        val mixed = sheet(2, tall, wide)
+        assertEquals(null, mixed.commonPortrait)
+        assertEquals(Template.TWO_PORTRAIT, mixed.template)
+        assertEquals(Template.TWO_LANDSCAPE, mixed.cardTemplate(wide))
+        assertEquals(listOf(false, true), mixed.visibleSlots.map(mixed::isSideways))
+    }
+
+    @Test fun landscapeCardsTurnedSidewaysFitPortraitCells() {
+        for (n in Template.counts) {
+            val p = Template.of(n, true)
+            val l = Template.of(n, false)
+            assertEquals(p.cardWidth, l.cardHeight, e)
+            assertEquals(p.cardHeight, l.cardWidth, e)
+        }
+    }
+
+    @Test fun tappingACardFindsItsPart() {
+        for (t in Template.entries) for (style in DateStyle.entries) {
+            val f = t.frame
+            fun at(x: Float, y: Float) = t.partAt(x, y, style)
+            assertEquals(CardPart.PHOTO, at(f.left + f.width / 2, f.top + f.height / 2))
+            assertEquals(CardPart.TEXT, at(f.left + 0.1f, t.captionArea.top))
+            val ink = t.inkDateArea
+            assertEquals(if (style == DateStyle.INK) CardPart.DATE else CardPart.TEXT, at(ink.left + ink.width / 2, ink.top + ink.height / 2))
+            val s = t.filmDateSize
+            assertEquals(if (style == DateStyle.FILM) CardPart.DATE else CardPart.PHOTO, at(f.right - 3 * s, f.bottom - 1.5f * s))
+        }
+    }
+
+    @Test fun tappingTheSheetFindsUprightAndSidewaysCards() {
+        // 6x4 sheet, cells 3x4. The second card is sideways: its text runs up the right edge, its date is top right.
+        val c = sheet(2, photo(true), photo(false))
+        assertEquals(Collage.Hit(0, CardPart.TEXT), c.hit(1.5f, 3.7f))
+        assertEquals(Collage.Hit(0, CardPart.DATE), c.hit(2.5f, 3.1f))
+        assertEquals(Collage.Hit(0, CardPart.PHOTO), c.hit(1.5f, 1.5f))
+        assertEquals(Collage.Hit(1, CardPart.TEXT), c.hit(5.7f, 2f))
+        assertEquals(Collage.Hit(1, CardPart.DATE), c.hit(5.2f, 0.5f))
+        assertEquals(Collage.Hit(1, CardPart.PHOTO), c.hit(4.5f, 3.7f))
+        assertEquals(Collage.Hit(1, CardPart.DATE), sheet(2, photo(true), photo(false, DateStyle.INK)).hit(5.7f, 0.5f))
+        assertEquals(Collage.Hit(1, CardPart.PHOTO), sheet(2, photo(true)).hit(4.5f, 3.7f))
+        assertEquals(null, c.hit(6.5f, 1f))
     }
 
     @Test fun cropNeverLeavesThePhoto() {

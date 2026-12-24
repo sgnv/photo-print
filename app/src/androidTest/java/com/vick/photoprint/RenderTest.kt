@@ -86,6 +86,29 @@ class RenderTest {
         assertEquals(DateStyle.FILM, c.newDateStyle)
     }
 
+    @Test fun olderSavedCollagesKeepTheirOrientation() {
+        for (portrait in listOf(true, false)) {
+            val json = ProjectStore.toJson(Collage(2, portrait, listOf(photo, null, null, null)))
+            json.getJSONArray("slots").getJSONObject(0).remove("portrait")
+            assertEquals(portrait, ProjectStore.fromJson(json).slots[0]!!.portrait)
+        }
+    }
+
+    /** A landscape card on a mixed sheet is turned anticlockwise: photo top to the left, white text border to the right. */
+    @Test fun landscapeCardOnAMixedSheetIsSideways() {
+        val b = Bitmap.createBitmap(400, 300, Bitmap.Config.ARGB_8888)
+        b.setPixels(IntArray(400 * 300) { if (it / 400 < 150) Color.RED else Color.GREEN }, 0, 400, 0, 0, 400, 300)
+        val plain = photo.copy(dateStyle = DateStyle.OFF)
+        val c = Collage(2, true, listOf(plain.copy(portrait = true), plain.copy(portrait = false), null, null))
+        val out = Bitmap.createBitmap(600, 400, Bitmap.Config.ARGB_8888)
+        renderer.drawSheet(Canvas(out), c, 100f, false) { b }
+        assertEquals(Color.RED, out.getPixel(150, 60))
+        assertEquals(Color.GREEN, out.getPixel(150, 300))
+        assertEquals(Color.RED, out.getPixel(330, 200))
+        assertEquals(Color.GREEN, out.getPixel(530, 200))
+        assertEquals(Color.WHITE, out.getPixel(570, 200))
+    }
+
     @Test fun rotationTurnsClockwiseAndFillsTheFrame() {
         // Left half red, right half green. A quarter turn clockwise puts red on top.
         val b = Bitmap.createBitmap(400, 300, Bitmap.Config.ARGB_8888)
@@ -122,7 +145,7 @@ class RenderTest {
     @Test fun collageSurvivesSaving() {
         val c = Collage(
             4, false,
-            listOf(photo.copy(caption = "สวัสดี \"x\"", crop = Crop(2.5f, 0.3f, 0.7f), lutId = "Warm.cube", lutStrength = 0.4f, quarterTurns = 3, dateStyle = DateStyle.INK), null, photo, null),
+            listOf(photo.copy(caption = "สวัสดี \"x\"", crop = Crop(2.5f, 0.3f, 0.7f), lutId = "Warm.cube", lutStrength = 0.4f, quarterTurns = 3, dateStyle = DateStyle.INK), null, photo.copy(portrait = true), null),
             DateStyle.OFF,
         )
         for (n in Template.counts) c.copy(count = n).let { assertEquals(it, ProjectStore.fromJson(ProjectStore.toJson(it))) }

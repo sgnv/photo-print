@@ -8,6 +8,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -64,11 +65,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -76,6 +80,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.vick.photoprint.lut.searchFilters
+import com.vick.photoprint.model.CardPart
 import com.vick.photoprint.model.Crop
 import com.vick.photoprint.model.DateStyle
 import com.vick.photoprint.model.PhotoItem
@@ -86,10 +91,17 @@ private const val DAY_MS = 86_400_000L
 
 private val TABS = listOf("Crop" to Accent.Blue, "Filter" to Accent.Green, "Date" to Accent.Amber, "Text" to Accent.Red)
 
+private fun tabOf(part: CardPart) = when (part) { CardPart.PHOTO -> 0; CardPart.DATE -> 2; CardPart.TEXT -> 3 }
+
+/** @param part what was tapped on the sheet: decides the tab to start on. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun EditPhotoScreen(vm: CollageViewModel, slot: Int, photo: PhotoItem, snackbar: SnackbarHostState, onDone: () -> Unit) {
-    var tab by rememberSaveable { mutableIntStateOf(0) }
+fun EditPhotoScreen(
+    vm: CollageViewModel, slot: Int, photo: PhotoItem, part: CardPart, snackbar: SnackbarHostState, onDone: () -> Unit,
+) {
+    var tab by rememberSaveable { mutableIntStateOf(tabOf(part)) }
+    // Set by tapping the text itself, not by choosing its tab, and used once.
+    var focusText by rememberSaveable { mutableStateOf(part == CardPart.TEXT) }
     BackHandler(onBack = onDone)
     val edit: ((PhotoItem) -> PhotoItem) -> Unit = { vm.edit(slot, it) }
 
@@ -110,6 +122,10 @@ fun EditPhotoScreen(vm: CollageViewModel, slot: Int, photo: PhotoItem, snackbar:
         ) {
             CardPreview(
                 vm, photo, tab == 0, edit,
+                onTap = {
+                    if (it != CardPart.PHOTO) tab = tabOf(it)
+                    focusText = it == CardPart.TEXT
+                },
                 Modifier.weight(1f).fillMaxWidth().background(MaterialTheme.colorScheme.background).padding(16.dp),
             )
             AccentTheme(TABS[tab].second) {
@@ -125,6 +141,7 @@ fun EditPhotoScreen(vm: CollageViewModel, slot: Int, photo: PhotoItem, snackbar:
                 Column(
                     Modifier.fillMaxWidth().height(
                         when {
+                            tab == 0 -> 260.dp
                             tab == 1 && vm.lutIds.isNotEmpty() -> 308.dp
                             tab == 2 -> 236.dp
                             else -> 204.dp
@@ -137,7 +154,7 @@ fun EditPhotoScreen(vm: CollageViewModel, slot: Int, photo: PhotoItem, snackbar:
                         0 -> CropTab(vm, slot, photo, edit, onDone)
                         1 -> FilterTab(vm, photo, edit)
                         2 -> DateTab(vm, photo, edit)
-                        3 -> TextTab(vm, slot, photo, edit)
+                        3 -> TextTab(vm, slot, photo, edit, focusText) { focusText = false }
                     }
                 }
             }
@@ -148,15 +165,22 @@ fun EditPhotoScreen(vm: CollageViewModel, slot: Int, photo: PhotoItem, snackbar:
 /** One card, drawn by the same renderer as the export. */
 @Composable
 private fun CardPreview(
-    vm: CollageViewModel, photo: PhotoItem, canCrop: Boolean, edit: ((PhotoItem) -> PhotoItem) -> Unit, modifier: Modifier,
+    vm: CollageViewModel, photo: PhotoItem, canCrop: Boolean, edit: ((PhotoItem) -> PhotoItem) -> Unit,
+    onTap: (CardPart) -> Unit, modifier: Modifier,
 ) {
-    val t = vm.collage.template
+    val t = vm.collage.cardTemplate(photo)
     val aspect = t.cardWidth / t.cardHeight
     Box(modifier, Alignment.Center) {
         Canvas(
             Modifier.aspectRatio(aspect, matchHeightConstraintsFirst = aspect < 1f)
                 .shadow(2.dp)
                 .semantics { contentDescription = "Card preview" }
+                .pointerInput(photo.id, t, photo.dateStyle) {
+                    detectTapGestures { p ->
+                        val ppi = size.width / t.cardWidth
+                        onTap(t.partAt(p.x / ppi, p.y / ppi, photo.dateStyle))
+                    }
+                }
                 .pointerInput(photo.id, t, canCrop) {
                     if (!canCrop) return@pointerInput
                     detectTransformGestures { centroid, pan, zoom, _ ->
@@ -187,8 +211,11 @@ private val side = Modifier.padding(horizontal = 16.dp)
 private fun CropTab(
     vm: CollageViewModel, slot: Int, photo: PhotoItem, edit: ((PhotoItem) -> PhotoItem) -> Unit, onDone: () -> Unit,
 ) {
-    val aspect = vm.collage.template.frame.aspect
+    val aspect = vm.collage.cardTemplate(photo).frame.aspect
     val replace = rememberLauncherForActivityResult(OpenDocument()) { uri -> uri?.let { vm.setPhoto(slot, it) } }
+    AccentTheme(Accent.Green) {
+        Choice(ORIENTATIONS, orientationIndex(photo.portrait), side.fillMaxWidth()) { i -> edit { it.copy(portrait = i == 0) } }
+    }
     Hint("Pinch to zoom, drag to move")
     LabeledSlider("Zoom", photo.crop.zoom, 1f..CropMath.MAX_ZOOM, "%.1f×".format(photo.crop.zoom)) { z ->
         edit {
@@ -339,11 +366,25 @@ private fun DateTab(vm: CollageViewModel, photo: PhotoItem, edit: ((PhotoItem) -
 }
 
 @Composable
-private fun TextTab(vm: CollageViewModel, slot: Int, photo: PhotoItem, edit: ((PhotoItem) -> PhotoItem) -> Unit) {
+private fun TextTab(
+    vm: CollageViewModel, slot: Int, photo: PhotoItem, edit: ((PhotoItem) -> PhotoItem) -> Unit,
+    focus: Boolean, onFocused: () -> Unit,
+) {
+    val field = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    LaunchedEffect(focus) {
+        if (!focus) return@LaunchedEffect
+        field.requestFocus()
+        keyboard?.show()
+        onFocused()
+    }
     val import = rememberLauncherForActivityResult(OpenDocument()) { uri -> uri?.let { vm.importFont(slot, it) } }
     OutlinedTextField(
         photo.caption, { v -> edit { it.copy(caption = v.replace('\n', ' ').take(120)) } },
-        side.fillMaxWidth(), label = { Text("Caption under the photo") }, singleLine = true,
+        side.fillMaxWidth().focusRequester(field), label = { Text("Caption under the photo") }, singleLine = true,
+        trailingIcon = if (photo.caption.isEmpty()) null else {
+            { IconButton({ edit { it.copy(caption = "") } }, Modifier.semantics { contentDescription = "Clear text" }) { Text("✕") } }
+        },
     )
     LazyRow(
         contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp),
