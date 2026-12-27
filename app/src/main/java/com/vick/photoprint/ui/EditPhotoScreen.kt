@@ -212,7 +212,7 @@ private fun CropTab(
     vm: CollageViewModel, slot: Int, photo: PhotoItem, edit: ((PhotoItem) -> PhotoItem) -> Unit, onDone: () -> Unit,
 ) {
     val aspect = vm.collage.cardTemplate(photo).frame.aspect
-    val replace = rememberLauncherForActivityResult(OpenDocument()) { uri -> uri?.let { vm.setPhoto(slot, it) } }
+    val replace = rememberPhotoPicker(vm, multiple = false) { vm.setPhoto(slot, it.first()) }
     AccentTheme(Accent.Green) {
         Choice(ORIENTATIONS, orientationIndex(photo.portrait), side.fillMaxWidth()) { i -> edit { it.copy(portrait = i == 0) } }
     }
@@ -231,7 +231,7 @@ private fun CropTab(
         FilledTonalButton({ edit { it.copy(quarterTurns = 0, crop = Crop()) } }, Modifier.weight(1f)) { Text("Reset") }
     }
     Row(side.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
-        TextButton({ replace.launch(arrayOf("image/*")) }, Modifier.weight(1f)) { Text("Replace photo") }
+        TextButton(replace, Modifier.weight(1f)) { Text("Replace photo") }
         TextButton({ onDone(); vm.remove(slot) }, Modifier.weight(1f), colors = dangerColors()) { Text("Remove photo") }
     }
 }

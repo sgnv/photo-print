@@ -4,9 +4,6 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts.OpenDocument
-import androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -26,6 +23,8 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
@@ -53,20 +52,22 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.print.PrintHelper
+import com.vick.photoprint.R
 import com.vick.photoprint.model.CardPart
 import com.vick.photoprint.model.Template
-
-private val IMAGES = arrayOf("image/*")
 
 @Composable
 fun CollageScreen(vm: CollageViewModel) {
     val snackbar = remember { SnackbarHostState() }
     var editing by rememberSaveable { mutableIntStateOf(-1) }
     var editingPart by rememberSaveable { mutableStateOf(CardPart.PHOTO) }
+
+    var settings by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(vm.message) {
         val text = vm.message ?: return@LaunchedEffect
@@ -78,8 +79,10 @@ fun CollageScreen(vm: CollageViewModel) {
         val photo = vm.collage.visibleSlots.getOrNull(editing)
         if (photo != null) {
             EditPhotoScreen(vm, editing, photo, editingPart, snackbar) { editing = -1 }
+        } else if (settings) {
+            SettingsScreen(vm) { settings = false }
         } else {
-            SheetScreen(vm, snackbar) { slot, part -> editingPart = part; editing = slot }
+            SheetScreen(vm, snackbar, { settings = true }) { slot, part -> editingPart = part; editing = slot }
         }
         vm.busy?.let { BusyOverlay(it) }
     }
@@ -88,15 +91,17 @@ fun CollageScreen(vm: CollageViewModel) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SheetScreen(vm: CollageViewModel, snackbar: SnackbarHostState, onEdit: (Int, CardPart) -> Unit) {
+private fun SheetScreen(
+    vm: CollageViewModel, snackbar: SnackbarHostState, onSettings: () -> Unit, onEdit: (Int, CardPart) -> Unit,
+) {
     val collage = vm.collage
     val template = collage.template
     val emptyCount = collage.visibleSlots.count { it == null }
     var targetSlot by rememberSaveable { mutableIntStateOf(0) }
     var confirmEmpty by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
-    val pickOne = rememberLauncherForActivityResult(OpenDocument()) { uri -> uri?.let { vm.setPhoto(targetSlot, it) } }
-    val pickMany = rememberLauncherForActivityResult(OpenMultipleDocuments()) { if (it.isNotEmpty()) vm.addPhotos(it) }
+    val pickOne = rememberPhotoPicker(vm, multiple = false) { vm.setPhoto(targetSlot, it.first()) }
+    val pickMany = rememberPhotoPicker(vm, multiple = true, vm::addPhotos)
 
     Scaffold(
         topBar = {
@@ -107,6 +112,7 @@ private fun SheetScreen(vm: CollageViewModel, snackbar: SnackbarHostState, onEdi
                         { confirmClear = true }, enabled = collage.slots.any { it != null },
                         colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
                     ) { Text("Clear all") }
+                    IconButton(onSettings) { Icon(painterResource(R.drawable.ic_settings), "Settings") }
                 },
                 expandedHeight = 48.dp,
             )
@@ -136,7 +142,7 @@ private fun SheetScreen(vm: CollageViewModel, snackbar: SnackbarHostState, onEdi
                                 if (vm.collage.slots[slot] != null) onEdit(slot, part)
                                 else {
                                     targetSlot = slot
-                                    pickOne.launch(IMAGES)
+                                    pickOne()
                                 }
                             }
                         },
@@ -165,7 +171,7 @@ private fun SheetScreen(vm: CollageViewModel, snackbar: SnackbarHostState, onEdi
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilledTonalButton({ pickMany.launch(IMAGES) }, Modifier.weight(1f), enabled = emptyCount > 0) { Text("Add photos") }
+                    FilledTonalButton(pickMany, Modifier.weight(1f), enabled = emptyCount > 0) { Text("Add photos") }
                     Button(
                         { if (emptyCount > 0) confirmEmpty = true else vm.export() },
                         Modifier.weight(1f), enabled = emptyCount < collage.count,

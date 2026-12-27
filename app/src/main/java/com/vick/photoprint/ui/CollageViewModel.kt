@@ -11,6 +11,8 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.vick.photoprint.data.FontStore
+import com.vick.photoprint.data.PhotoApp
+import com.vick.photoprint.data.PhotoApps
 import com.vick.photoprint.data.PhotoStore
 import com.vick.photoprint.data.ProjectStore
 import com.vick.photoprint.export.Exporter
@@ -33,6 +35,7 @@ class CollageViewModel(app: Application) : AndroidViewModel(app) {
     private val luts = LutStore(app)
     private val fonts = FontStore(app)
     private val project = ProjectStore(app)
+    val photoApps = PhotoApps(app)
     val renderer = SheetRenderer(fonts.stampFace, fonts.inkFace, fonts::face)
     private val exporter = Exporter(app, photos, luts, renderer)
 
@@ -41,6 +44,10 @@ class CollageViewModel(app: Application) : AndroidViewModel(app) {
     var lutIds by mutableStateOf(luts.list())
         private set
     var fontChoices by mutableStateOf(fonts.list())
+        private set
+
+    /** The app photos are picked from, or null to ask. */
+    var photoApp by mutableStateOf(photoApps.chosen())
         private set
 
     /** What the app is busy doing, or null. */
@@ -64,6 +71,11 @@ class CollageViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun fontFace(id: String) = fonts.face(id)
+
+    fun choosePhotoApp(app: PhotoApp?) {
+        photoApps.choose(app)
+        photoApp = app
+    }
 
     fun setCount(count: Int) = change(collage.copy(count = count))
 
