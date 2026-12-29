@@ -39,8 +39,18 @@ enum class Template(
     val verticalCuts get() = List(columns - 1) { (it + 1) * cardWidth }
     val horizontalCuts get() = List(rows - 1) { (it + 1) * cardHeight }
 
-    /** Photo area, relative to its card. */
+    /** Photo area of a card with a text border, relative to its card. */
     val frame get() = Box(border, border, cardWidth - 2 * border, cardHeight - border - bottomBorder)
+
+    /** Photo area, relative to its card. */
+    fun frame(style: BorderStyle) = when (style) {
+        BorderStyle.TEXT -> frame
+        BorderStyle.EVEN -> Box(border, border, cardWidth - 2 * border, cardHeight - 2 * border)
+        BorderStyle.NONE -> Box(0f, 0f, cardWidth, cardHeight)
+    }
+
+    /** The film date sits in the bottom right corner of this. Without a border it keeps clear of the cut. */
+    fun filmDateFrame(style: BorderStyle) = frame(if (style == BorderStyle.NONE) BorderStyle.EVEN else style)
 
     /** Where the caption may be drawn: inside the white bottom border, relative to its card. */
     val captionArea: Box
@@ -73,10 +83,10 @@ enum class Template(
     fun cardAt(x: Float, y: Float): Int? = (0 until count).firstOrNull { card(it).contains(x, y) }
 
     /** What is at a point on the card. The date's area is larger than its digits, to be easy to tap. */
-    fun partAt(x: Float, y: Float, dateStyle: DateStyle): CardPart {
-        val f = frame
+    fun partAt(x: Float, y: Float, dateStyle: DateStyle, borderStyle: BorderStyle): CardPart {
+        val f = filmDateFrame(borderStyle)
         return when {
-            y >= f.bottom -> if (dateStyle == DateStyle.INK && x >= inkDateArea.left) CardPart.DATE else CardPart.TEXT
+            borderStyle == BorderStyle.TEXT && y >= f.bottom -> if (dateStyle == DateStyle.INK && x >= inkDateArea.left) CardPart.DATE else CardPart.TEXT
             dateStyle == DateStyle.FILM && x >= f.right - filmDateSize * 8.5f && y >= f.bottom - filmDateSize * 4 -> CardPart.DATE
             else -> CardPart.PHOTO
         }

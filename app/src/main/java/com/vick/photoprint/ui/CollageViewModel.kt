@@ -18,6 +18,7 @@ import com.vick.photoprint.data.ProjectStore
 import com.vick.photoprint.export.Exporter
 import com.vick.photoprint.lut.LutStore
 import com.vick.photoprint.lut.applyLut
+import com.vick.photoprint.model.BorderStyle
 import com.vick.photoprint.model.Collage
 import com.vick.photoprint.model.Crop
 import com.vick.photoprint.model.DateStyle
@@ -93,6 +94,7 @@ class CollageViewModel(app: Application) : AndroidViewModel(app) {
         if (new == old) return
         put(slot, new)
         if (new.dateStyle != old.dateStyle) change(collage.copy(newDateStyle = new.dateStyle))
+        if (new.borderStyle != old.borderStyle) change(collage.copy(newBorderStyle = new.borderStyle))
         if (new.lutId != old.lutId || new.lutStrength != old.lutStrength) refreshPreview(new)
     }
 
@@ -108,6 +110,12 @@ class CollageViewModel(app: Application) : AndroidViewModel(app) {
     fun applyDateStyleToAll(photo: PhotoItem) {
         collage.visibleSlots.indices.forEach { i -> edit(i) { it.copy(dateStyle = photo.dateStyle) } }
         message = if (photo.dateStyle == DateStyle.OFF) "Date turned off on all photos." else "Date style applied to all photos."
+    }
+
+    /** Gives every photo in the current layout the border of [photo]. */
+    fun applyBorderToAll(photo: PhotoItem) {
+        collage.visibleSlots.indices.forEach { i -> edit(i) { it.copy(borderStyle = photo.borderStyle) } }
+        message = "Border applied to all photos."
     }
 
     fun remove(slot: Int) {
@@ -127,9 +135,10 @@ class CollageViewModel(app: Application) : AndroidViewModel(app) {
         val new = withContext(Dispatchers.IO) { photos.import(uri) }
         val old = collage.slots[slot]
         remove(slot)
-        val styled = if (old == null) new.copy(dateStyle = collage.newDateStyle) else new.copy(
+        val styled = if (old == null) new.withNewStyles() else new.copy(
             lutId = old.lutId, lutStrength = old.lutStrength, dateStyle = old.dateStyle,
             caption = old.caption, fontId = old.fontId, textScale = old.textScale, crop = Crop(),
+            borderStyle = old.borderStyle,
         )
         put(slot, styled)
         refreshPreview(styled)
@@ -148,7 +157,7 @@ class CollageViewModel(app: Application) : AndroidViewModel(app) {
                 if (added == null) failed++
             }
             added ?: break
-            val styled = added.copy(dateStyle = collage.newDateStyle)
+            val styled = added.withNewStyles()
             put(slot, styled)
             refreshPreview(styled)
         }
@@ -201,6 +210,8 @@ class CollageViewModel(app: Application) : AndroidViewModel(app) {
         saveJob?.cancel()
         runCatching { project.save(collage) }
     }
+
+    private fun PhotoItem.withNewStyles() = copy(dateStyle = collage.newDateStyle, borderStyle = collage.newBorderStyle)
 
     private fun put(slot: Int, photo: PhotoItem?) =
         change(collage.copy(slots = collage.slots.toMutableList().also { it[slot] = photo }))

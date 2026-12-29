@@ -2,6 +2,7 @@ package com.vick.photoprint
 
 import com.vick.photoprint.data.PhotoDate
 import com.vick.photoprint.export.JpegDpi
+import com.vick.photoprint.model.BorderStyle
 import com.vick.photoprint.model.CardPart
 import com.vick.photoprint.model.Collage
 import com.vick.photoprint.model.Crop
@@ -98,7 +99,7 @@ class LayoutTest {
     @Test fun tappingACardFindsItsPart() {
         for (t in Template.entries) for (style in DateStyle.entries) {
             val f = t.frame
-            fun at(x: Float, y: Float) = t.partAt(x, y, style)
+            fun at(x: Float, y: Float) = t.partAt(x, y, style, BorderStyle.TEXT)
             assertEquals(CardPart.PHOTO, at(f.left + f.width / 2, f.top + f.height / 2))
             assertEquals(CardPart.TEXT, at(f.left + 0.1f, t.captionArea.top))
             val ink = t.inkDateArea
@@ -122,12 +123,37 @@ class LayoutTest {
         assertEquals(null, c.hit(6.5f, 1f))
     }
 
+    @Test fun borderStylesSetThePhotoArea() {
+        for (t in Template.entries) {
+            assertEquals(t.frame, t.frame(BorderStyle.TEXT))
+            val even = t.frame(BorderStyle.EVEN)
+            for (gap in listOf(even.left, even.top, t.cardWidth - even.right, t.cardHeight - even.bottom)) assertEquals(t.border, gap, e)
+            val none = t.frame(BorderStyle.NONE)
+            assertEquals(listOf(0f, 0f, t.cardWidth, t.cardHeight), listOf(none.left, none.top, none.right, none.bottom))
+        }
+    }
+
+    @Test fun cardsWithoutATextBorderHaveNoTextToTap() {
+        for (t in Template.entries) for (border in listOf(BorderStyle.EVEN, BorderStyle.NONE)) for (style in DateStyle.entries) {
+            fun at(x: Float, y: Float) = t.partAt(x, y, style, border)
+            assertEquals(CardPart.PHOTO, at(t.cardWidth * 0.1f, t.cardHeight - 0.05f))
+            val f = t.filmDateFrame(border)
+            val s = t.filmDateSize
+            assertTrue(f.right < t.cardWidth && f.bottom < t.cardHeight)
+            assertEquals(if (style == DateStyle.FILM) CardPart.DATE else CardPart.PHOTO, at(f.right - 3 * s, f.bottom - 1.5f * s))
+        }
+        // The sideways second card's right edge is its bottom.
+        val c = sheet(2, photo(true), photo(false).copy(borderStyle = BorderStyle.NONE))
+        assertEquals(Collage.Hit(1, CardPart.PHOTO), c.hit(5.7f, 3f))
+        assertEquals(Collage.Hit(1, CardPart.DATE), c.hit(5.6f, 0.6f))
+    }
+
     @Test fun cropNeverLeavesThePhoto() {
         val r = Random(1)
         repeat(20_000) {
             val w = r.nextInt(50, 9000).toFloat()
             val h = r.nextInt(50, 9000).toFloat()
-            val aspect = Template.entries.random(r).frame.aspect
+            val aspect = Template.entries.random(r).frame(BorderStyle.entries.random(r)).aspect
             var c = Crop(r.nextFloat() * 9, r.nextFloat() * 3 - 1, r.nextFloat() * 3 - 1)
             c = CropMath.transform(
                 c, w, h, aspect, r.nextFloat() * 4 - 2, r.nextFloat() * 4 - 2, r.nextFloat() * 3, r.nextFloat(), r.nextFloat(),

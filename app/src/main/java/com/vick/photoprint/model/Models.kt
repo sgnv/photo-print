@@ -8,6 +8,12 @@ const val DEFAULT_FONT = "asset:Itim-Regular.ttf"
 /** FILM is the orange date inside the photo, INK a black stamp in the white border below it. */
 enum class DateStyle { OFF, FILM, INK }
 
+/**
+ * TEXT is a polaroid card with a taller bottom border, EVEN has the same border on all sides, and with
+ * NONE the photo fills the card. Only TEXT has room for the caption and the ink date; the others hide them.
+ */
+enum class BorderStyle { TEXT, EVEN, NONE }
+
 data class PhotoItem(
     val id: String,
     /** File name inside the app's photo folder. */
@@ -28,6 +34,7 @@ data class PhotoItem(
     val textScale: Float = 1f,
     /** Shape of this photo's card. Starts out matching the photo. */
     val portrait: Boolean = height >= width,
+    val borderStyle: BorderStyle = BorderStyle.TEXT,
 ) {
     val rotatedWidth get() = if (quarterTurns % 2 == 0) width else height
     val rotatedHeight get() = if (quarterTurns % 2 == 0) height else width
@@ -41,6 +48,7 @@ data class Collage(
     val slots: List<PhotoItem?> = List(MAX_PHOTOS) { null },
     /** Given to newly added photos: the style chosen last. */
     val newDateStyle: DateStyle = DateStyle.FILM,
+    val newBorderStyle: BorderStyle = BorderStyle.TEXT,
 ) {
     val visibleSlots get() = slots.take(count)
 
@@ -68,7 +76,8 @@ data class Collage(
         val cx = x - cell.left
         val cy = y - cell.top
         val card = cardTemplate(photo)
-        val part = if (isSideways(photo)) card.partAt(cell.height - cy, cx, photo.dateStyle) else card.partAt(cx, cy, photo.dateStyle)
+        val part = if (isSideways(photo)) card.partAt(cell.height - cy, cx, photo.dateStyle, photo.borderStyle)
+        else card.partAt(cx, cy, photo.dateStyle, photo.borderStyle)
         return Hit(slot, part)
     }
 

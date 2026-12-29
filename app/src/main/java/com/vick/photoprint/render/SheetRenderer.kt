@@ -14,6 +14,7 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
+import com.vick.photoprint.model.BorderStyle
 import com.vick.photoprint.model.Box
 import com.vick.photoprint.model.Collage
 import com.vick.photoprint.model.DateStyle
@@ -79,15 +80,18 @@ class SheetRenderer(
         canvas.drawRect(
             0f, 0f, t.cardWidth * ppi, t.cardHeight * ppi, Paint().apply { color = Color.WHITE },
         )
-        val frame = t.frame.px(ppi)
+        val border = photo?.borderStyle ?: BorderStyle.TEXT
+        val hasTextBorder = border == BorderStyle.TEXT
+        val frame = t.frame(border).px(ppi)
         if (editing) drawEditingAids(canvas, t, ppi, frame, if (photo == null) PLACEHOLDERS[slot % PLACEHOLDERS.size] else null)
         if (photo == null) return
         if (bitmap != null) drawPhoto(canvas, photo, bitmap, frame)
         when (photo.dateStyle) {
             DateStyle.OFF -> {}
-            DateStyle.FILM -> drawDate(canvas, photo.date, frame, t.filmDateSize * ppi)
-            DateStyle.INK -> drawInkDate(canvas, photo, t.inkDateArea.px(ppi), t.inkDateSize * ppi)
+            DateStyle.FILM -> drawDate(canvas, photo.date, t.filmDateFrame(border).px(ppi), t.filmDateSize * ppi)
+            DateStyle.INK -> if (hasTextBorder) drawInkDate(canvas, photo, t.inkDateArea.px(ppi), t.inkDateSize * ppi)
         }
+        if (!hasTextBorder) return
         val captionArea = if (photo.dateStyle == DateStyle.INK) t.captionAreaBesideDate else t.captionArea
         drawCaption(canvas, photo, captionArea.px(ppi))
     }

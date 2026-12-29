@@ -80,6 +80,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.vick.photoprint.lut.searchFilters
+import com.vick.photoprint.model.BorderStyle
 import com.vick.photoprint.model.CardPart
 import com.vick.photoprint.model.Crop
 import com.vick.photoprint.model.DateStyle
@@ -89,7 +90,7 @@ import com.vick.photoprint.render.FilmDate
 
 private const val DAY_MS = 86_400_000L
 
-private val TABS = listOf("Crop" to Accent.Blue, "Filter" to Accent.Green, "Date" to Accent.Amber, "Text" to Accent.Red)
+private val TABS = listOf("Crop" to Accent.Blue, "Filter" to Accent.Green, "Date" to Accent.Amber, "Text" to Accent.Red, "Border" to Accent.Blue)
 
 private fun tabOf(part: CardPart) = when (part) { CardPart.PHOTO -> 0; CardPart.DATE -> 2; CardPart.TEXT -> 3 }
 
@@ -155,6 +156,7 @@ fun EditPhotoScreen(
                         1 -> FilterTab(vm, photo, edit)
                         2 -> DateTab(vm, photo, edit)
                         3 -> TextTab(vm, slot, photo, edit, focusText) { focusText = false }
+                        4 -> BorderTab(vm, photo, edit)
                     }
                 }
             }
@@ -175,17 +177,17 @@ private fun CardPreview(
             Modifier.aspectRatio(aspect, matchHeightConstraintsFirst = aspect < 1f)
                 .shadow(2.dp)
                 .semantics { contentDescription = "Card preview" }
-                .pointerInput(photo.id, t, photo.dateStyle) {
+                .pointerInput(photo.id, t, photo.dateStyle, photo.borderStyle) {
                     detectTapGestures { p ->
                         val ppi = size.width / t.cardWidth
-                        onTap(t.partAt(p.x / ppi, p.y / ppi, photo.dateStyle))
+                        onTap(t.partAt(p.x / ppi, p.y / ppi, photo.dateStyle, photo.borderStyle))
                     }
                 }
-                .pointerInput(photo.id, t, canCrop) {
+                .pointerInput(photo.id, t, canCrop, photo.borderStyle) {
                     if (!canCrop) return@pointerInput
                     detectTransformGestures { centroid, pan, zoom, _ ->
                         val ppi = size.width / t.cardWidth
-                        val f = t.frame
+                        val f = t.frame(photo.borderStyle)
                         edit {
                             it.copy(
                                 crop = CropMath.transform(
@@ -211,7 +213,7 @@ private val side = Modifier.padding(horizontal = 16.dp)
 private fun CropTab(
     vm: CollageViewModel, slot: Int, photo: PhotoItem, edit: ((PhotoItem) -> PhotoItem) -> Unit, onDone: () -> Unit,
 ) {
-    val aspect = vm.collage.cardTemplate(photo).frame.aspect
+    val aspect = vm.collage.cardTemplate(photo).frame(photo.borderStyle).aspect
     val replace = rememberPhotoPicker(vm, multiple = false) { vm.setPhoto(slot, it.first()) }
     AccentTheme(Accent.Green) {
         Choice(ORIENTATIONS, orientationIndex(photo.portrait), side.fillMaxWidth()) { i -> edit { it.copy(portrait = i == 0) } }
@@ -325,6 +327,7 @@ private fun DateTab(vm: CollageViewModel, photo: PhotoItem, edit: ((PhotoItem) -
         listOf("Off", "Film", "Ink"), photo.dateStyle.ordinal, side.fillMaxWidth(),
         spoken = listOf("No date", "Orange film date on the photo", "Black ink date below the photo"),
     ) { i -> edit { it.copy(dateStyle = DateStyle.entries[i]) } }
+    if (photo.dateStyle == DateStyle.INK && photo.borderStyle != BorderStyle.TEXT) Hint("Hidden: the ink date needs the Text border")
     Row(side.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
         Text(
             dateText(photo.date), style = MaterialTheme.typography.headlineSmall,
@@ -379,6 +382,7 @@ private fun TextTab(
         onFocused()
     }
     val import = rememberLauncherForActivityResult(OpenDocument()) { uri -> uri?.let { vm.importFont(slot, it) } }
+    if (photo.borderStyle != BorderStyle.TEXT) Hint("Hidden: text needs the Text border")
     OutlinedTextField(
         photo.caption, { v -> edit { it.copy(caption = v.replace('\n', ' ').take(120)) } },
         side.fillMaxWidth().focusRequester(field), label = { Text("Caption under the photo") }, singleLine = true,
@@ -402,6 +406,25 @@ private fun TextTab(
         item(key = "import") { Tile(false, { import.launch(arrayOf("*/*")) }) { Text("Import font", Modifier.padding(12.dp, 18.dp)) } }
     }
     LabeledSlider("Size", photo.textScale, 0.5f..1.5f, "${(photo.textScale * 100).toInt()}%") { v -> edit { it.copy(textScale = v) } }
+}
+
+@Composable
+private fun BorderTab(vm: CollageViewModel, photo: PhotoItem, edit: ((PhotoItem) -> PhotoItem) -> Unit) {
+    Choice(
+        listOf("Text", "Even", "None"), photo.borderStyle.ordinal, side.fillMaxWidth(),
+        spoken = listOf("Border with room for text", "Even border without text", "No border"),
+    ) { i -> edit { it.copy(borderStyle = BorderStyle.entries[i]) } }
+    Hint(
+        when (photo.borderStyle) {
+            BorderStyle.TEXT -> "White border with room for text below the photo"
+            BorderStyle.EVEN -> "Same white border on all sides. Text and ink date are hidden, not deleted."
+            BorderStyle.NONE -> "The photo fills the card. Text and ink date are hidden, not deleted."
+        },
+    )
+    val all = vm.collage.visibleSlots.filterNotNull()
+    if (all.size > 1) OutlinedButton(
+        { vm.applyBorderToAll(photo) }, side.fillMaxWidth(), enabled = all.any { it.borderStyle != photo.borderStyle },
+    ) { Text("Apply to all") }
 }
 
 @Composable

@@ -6,6 +6,7 @@ Android app that lays out 1, 2 or 4 photos as polaroid cards on a 4×6 inch shee
 - **Choosing photos:** the first time, choose the app to pick from (gallery apps, Google Photos, Files...). It is remembered; change it in Settings (gear, top right).
 - **Editing:** tap a photo, its date or its text on the sheet to edit that. *Clear all* empties the sheet.
 - **Each photo:** pinch to crop, rotate, `.cube` filter with strength, date, caption in the white border below the photo.
+- **Border:** per photo or for all. *Text* has room for a caption below the photo, *Even* has the same white border on all sides, *None* fills the card with the photo. Text and ink date only print with the *Text* border; the others hide them without deleting them. New photos use the border chosen last.
 - **Filters:** import a `.cube` file, or a `.zip` of them. Search by name, and apply one filter to all photos. Other LUT formats are skipped and reported.
 - **Fonts:** eight bundled fonts with Thai and Latin; import your own TTF/OTF.
 - **Date styles:** off, orange film date on the photo (`'26 12 23`), or black ink stamp below its bottom right corner (`15 OCT 2025`). Both print at real-life size (film digits 3 mm high, ink stamp 20 mm wide), smaller on 4-photo sheets. Set per photo or apply to all; new photos use the style chosen last.

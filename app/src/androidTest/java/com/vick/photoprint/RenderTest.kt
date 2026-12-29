@@ -11,6 +11,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.vick.photoprint.data.FontStore
 import com.vick.photoprint.data.PhotoStore
 import com.vick.photoprint.data.ProjectStore
+import com.vick.photoprint.model.BorderStyle
 import com.vick.photoprint.model.Collage
 import com.vick.photoprint.model.Crop
 import com.vick.photoprint.model.DateStyle
@@ -74,6 +75,33 @@ class RenderTest {
             val a = t.inkDateArea
             assertTrue(changed.all { a.contains((it % width + 0.5f) / ppi, (it / width + 0.5f) / ppi) })
         }
+    }
+
+    /** Every pixel outside the photo area is white, every one inside is photo: no caption, no ink date, no gaps. */
+    @Test fun cardsWithoutATextBorderShowOnlyThePhoto() {
+        val blue = Bitmap.createBitmap(400, 300, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.BLUE) }
+        val ppi = 200f
+        for (t in Template.entries) for (border in listOf(BorderStyle.EVEN, BorderStyle.NONE)) {
+            val width = (t.cardWidth * ppi).toInt()
+            val out = Bitmap.createBitmap(width, (t.cardHeight * ppi).toInt(), Bitmap.Config.ARGB_8888)
+            val p = photo.copy(caption = "Hello", dateStyle = DateStyle.INK, borderStyle = border)
+            renderer.drawCard(Canvas(out), t, p, ppi, false, blue)
+            val f = t.frame(border)
+            pixels(out).forEachIndexed { i, c ->
+                val inside = f.contains((i % width + 0.5f) / ppi, (i / width + 0.5f) / ppi)
+                assertEquals("$t $border ${i % width},${i / width}", if (inside) Color.BLUE else Color.WHITE, c)
+            }
+        }
+    }
+
+    @Test fun olderSavedCollagesKeepTheirTextBorder() {
+        val even = photo.copy(borderStyle = BorderStyle.EVEN)
+        val json = ProjectStore.toJson(Collage(2, true, listOf(even, null, null, null), newBorderStyle = BorderStyle.NONE))
+        json.remove("newBorderStyle")
+        json.getJSONArray("slots").getJSONObject(0).remove("borderStyle")
+        val c = ProjectStore.fromJson(json)
+        assertEquals(BorderStyle.TEXT, c.slots[0]!!.borderStyle)
+        assertEquals(BorderStyle.TEXT, c.newBorderStyle)
     }
 
     @Test fun olderSavedCollagesKeepTheirDates() {
@@ -145,8 +173,8 @@ class RenderTest {
     @Test fun collageSurvivesSaving() {
         val c = Collage(
             4, false,
-            listOf(photo.copy(caption = "สวัสดี \"x\"", crop = Crop(2.5f, 0.3f, 0.7f), lutId = "Warm.cube", lutStrength = 0.4f, quarterTurns = 3, dateStyle = DateStyle.INK), null, photo.copy(portrait = true), null),
-            DateStyle.OFF,
+            listOf(photo.copy(caption = "สวัสดี \"x\"", crop = Crop(2.5f, 0.3f, 0.7f), lutId = "Warm.cube", lutStrength = 0.4f, quarterTurns = 3, dateStyle = DateStyle.INK), null, photo.copy(portrait = true, borderStyle = BorderStyle.EVEN), null),
+            DateStyle.OFF, BorderStyle.NONE,
         )
         for (n in Template.counts) c.copy(count = n).let { assertEquals(it, ProjectStore.fromJson(ProjectStore.toJson(it))) }
     }

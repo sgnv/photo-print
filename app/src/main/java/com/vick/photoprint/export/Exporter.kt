@@ -64,9 +64,10 @@ class Exporter(
     private suspend fun fullQuality(photo: PhotoItem, t: Template): Bitmap {
         val w = photo.rotatedWidth.toFloat()
         val h = photo.rotatedHeight.toFloat()
-        val shown = CropMath.source(w, h, t.frame.aspect, photo.crop)
+        val frame = t.frame(photo.borderStyle)
+        val shown = CropMath.source(w, h, frame.aspect, photo.crop)
         // Decode just large enough that the visible part has one photo pixel per printed dot.
-        val longSide = ceil(maxOf(w, h) * t.frame.width * DPI / shown.width).toInt()
+        val longSide = ceil(maxOf(w, h) * frame.width * DPI / shown.width).toInt()
         val base = photos.load(photo.file, longSide)
         val lut = photo.lutId?.let {
             luts.load(it) ?: throw IOException("Filter \"${it.removeSuffix(".cube")}\" could not be read")

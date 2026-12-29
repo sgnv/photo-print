@@ -2,6 +2,7 @@ package com.vick.photoprint.data
 
 import android.content.Context
 import android.util.AtomicFile
+import com.vick.photoprint.model.BorderStyle
 import com.vick.photoprint.model.Collage
 import com.vick.photoprint.model.Crop
 import com.vick.photoprint.model.DateStyle
@@ -34,6 +35,7 @@ class ProjectStore(context: Context) {
             .put("count", c.count)
             .put("portrait", c.portrait)
             .put("newDateStyle", c.newDateStyle.name)
+            .put("newBorderStyle", c.newBorderStyle.name)
             .put("slots", JSONArray().apply { c.slots.forEach { put(it?.let(::photo) ?: JSONObject.NULL) } })
 
         private fun photo(p: PhotoItem) = JSONObject()
@@ -43,7 +45,7 @@ class ProjectStore(context: Context) {
             .put("lutId", p.lutId ?: JSONObject.NULL).put("lutStrength", p.lutStrength.toDouble())
             .put("dateStyle", p.dateStyle.name).put("date", p.date).put("fileDate", p.fileDate)
             .put("caption", p.caption).put("fontId", p.fontId).put("textScale", p.textScale.toDouble())
-            .put("portrait", p.portrait)
+            .put("portrait", p.portrait).put("borderStyle", p.borderStyle.name)
 
         fun fromJson(o: JSONObject): Collage {
             val a = o.getJSONArray("slots")
@@ -53,6 +55,7 @@ class ProjectStore(context: Context) {
                 portrait = portrait,
                 slots = List(Collage.MAX_PHOTOS) { a.optJSONObject(it)?.let { p -> photo(p, portrait) } },
                 newDateStyle = o.dateStyle("newDateStyle") ?: DateStyle.FILM,
+                newBorderStyle = o.borderStyle("newBorderStyle"),
             )
         }
 
@@ -69,9 +72,14 @@ class ProjectStore(context: Context) {
             caption = o.getString("caption"), fontId = o.getString("fontId"), textScale = o.float("textScale"),
             // Older versions had one setting for the whole sheet.
             portrait = o.optBoolean("portrait", sheetPortrait),
+            borderStyle = o.borderStyle("borderStyle"),
         )
 
         private fun JSONObject.dateStyle(key: String) = DateStyle.entries.find { it.name == optString(key) }
+
+        /** Older versions only had cards with a text border. */
+        private fun JSONObject.borderStyle(key: String) =
+            BorderStyle.entries.find { it.name == optString(key) } ?: BorderStyle.TEXT
 
         private fun JSONObject.float(key: String) = getDouble(key).toFloat()
     }
