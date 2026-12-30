@@ -14,9 +14,11 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
+import com.vick.photoprint.model.Background
 import com.vick.photoprint.model.BorderStyle
 import com.vick.photoprint.model.Box
 import com.vick.photoprint.model.Collage
+import com.vick.photoprint.model.Crop
 import com.vick.photoprint.model.DateStyle
 import com.vick.photoprint.model.PhotoItem
 import com.vick.photoprint.model.Template
@@ -35,6 +37,7 @@ class SheetRenderer(
     /** @param editing also draws placeholders and card outlines, which are never printed. */
     fun drawSheet(
         canvas: Canvas, collage: Collage, pxPerInch: Float, editing: Boolean,
+        backgroundFor: (Background) -> Bitmap? = { null },
         bitmapFor: (PhotoItem) -> Bitmap?,
     ) {
         val t = collage.template
@@ -43,13 +46,15 @@ class SheetRenderer(
             Paint().apply { color = Color.WHITE },
         )
         collage.visibleSlots.forEachIndexed { i, photo ->
-            drawCardOnSheet(canvas, collage, i, pxPerInch, editing, photo?.let(bitmapFor))
+            drawCardOnSheet(canvas, collage, i, pxPerInch, editing, photo?.let(bitmapFor), photo?.shownBackground?.let(backgroundFor))
         }
         drawCutGuides(canvas, t, pxPerInch)
     }
 
     /** Draws the card of [slot] at its place on the sheet, turned sideways if it has to be. */
-    fun drawCardOnSheet(canvas: Canvas, collage: Collage, slot: Int, ppi: Float, editing: Boolean, bitmap: Bitmap?) {
+    fun drawCardOnSheet(
+        canvas: Canvas, collage: Collage, slot: Int, ppi: Float, editing: Boolean, bitmap: Bitmap?, background: Bitmap? = null,
+    ) {
         val photo = collage.slots[slot]
         val cell = collage.template.card(slot)
         canvas.save()
@@ -58,7 +63,7 @@ class SheetRenderer(
             canvas.translate(0f, cell.height * ppi)
             canvas.rotate(-90f)
         }
-        drawCard(canvas, collage.cardTemplate(photo), photo, ppi, editing, bitmap, slot)
+        drawCard(canvas, collage.cardTemplate(photo), photo, ppi, editing, bitmap, slot, background)
         canvas.restore()
     }
 
@@ -75,17 +80,18 @@ class SheetRenderer(
     /** @param slot picks the colour of an empty card's placeholder; it has no effect unless [editing]. */
     fun drawCard(
         canvas: Canvas, t: Template, photo: PhotoItem?, ppi: Float, editing: Boolean, bitmap: Bitmap?,
-        slot: Int = 0,
+        slot: Int = 0, background: Bitmap? = null,
     ) {
         canvas.drawRect(
             0f, 0f, t.cardWidth * ppi, t.cardHeight * ppi, Paint().apply { color = Color.WHITE },
         )
+        photo?.shownBackground?.let { drawBackground(canvas, it, background, RectF(0f, 0f, t.cardWidth * ppi, t.cardHeight * ppi)) }
         val border = photo?.borderStyle ?: BorderStyle.TEXT
         val hasTextBorder = border == BorderStyle.TEXT
         val frame = t.frame(border).px(ppi)
         if (editing) drawEditingAids(canvas, t, ppi, frame, if (photo == null) PLACEHOLDERS[slot % PLACEHOLDERS.size] else null)
         if (photo == null) return
-        if (bitmap != null) drawPhoto(canvas, photo, bitmap, frame)
+        if (bitmap != null) drawPicture(canvas, bitmap, photo.crop, photo.quarterTurns, frame)
         when (photo.dateStyle) {
             DateStyle.OFF -> {}
             DateStyle.FILM -> drawDate(canvas, photo.date, t.filmDateFrame(border).px(ppi), t.filmDateSize * ppi)
@@ -112,17 +118,30 @@ class SheetRenderer(
         )
     }
 
-    private fun drawPhoto(canvas: Canvas, photo: PhotoItem, bitmap: Bitmap, frame: RectF) {
-        val odd = photo.quarterTurns % 2 != 0
+    /** The border image, centred and filling the card, faded so that text on it can be read. */
+    private fun drawBackground(canvas: Canvas, background: Background, bitmap: Bitmap?, card: RectF) {
+        if (bitmap != null) drawPicture(canvas, bitmap, Crop(), 0, card)
+        val fade = Paint().apply {
+            color = if (background.dark) Color.BLACK else Color.WHITE
+            alpha = (background.dim.coerceIn(0f, 1f) * 255).roundToInt()
+        }
+        canvas.drawRect(card, fade)
+    }
+
+    /** Colour of what is written in the border: white if that has been darkened. */
+    private fun inkColor(photo: PhotoItem, normal: Int) = if (photo.shownBackground?.dark == true) Color.WHITE else normal
+
+    private fun drawPicture(canvas: Canvas, bitmap: Bitmap, crop: Crop, quarterTurns: Int, frame: RectF) {
+        val odd = quarterTurns % 2 != 0
         val bw = bitmap.width.toFloat()
         val bh = bitmap.height.toFloat()
         val rw = if (odd) bh else bw
         val rh = if (odd) bw else bh
-        val src = CropMath.source(rw, rh, frame.width() / frame.height(), photo.crop)
+        val src = CropMath.source(rw, rh, frame.width() / frame.height(), crop)
         val scale = frame.width() / src.width
         val m = Matrix().apply {
             postTranslate(-bw / 2, -bh / 2)
-            postRotate(90f * photo.quarterTurns)
+            postRotate(90f * quarterTurns)
             postTranslate(rw / 2 - src.left, rh / 2 - src.top)
             postScale(scale, scale)
             postTranslate(frame.left, frame.top)
@@ -176,7 +195,7 @@ class SheetRenderer(
         val text = FilmDate.inkText(photo.date)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG or Paint.LINEAR_TEXT_FLAG).apply {
             typeface = inkFace
-            color = 0xFF141416.toInt()
+            color = inkColor(photo, 0xFF141416.toInt())
             textSize = maxSize
         }
         paint.textSize *= min(1f, area.width() * 0.98f / paint.measureText(text))
@@ -224,7 +243,7 @@ class SheetRenderer(
         if (text.isEmpty()) return null
         val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG or Paint.LINEAR_TEXT_FLAG).apply {
             typeface = captionFace(photo.fontId)
-            color = 0xFF26282B.toInt()
+            color = inkColor(photo, 0xFF26282B.toInt())
             textSize = area.height() * 0.62f * photo.textScale
         }
         val b = Rect()

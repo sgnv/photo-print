@@ -58,9 +58,9 @@ class PhotoStore(private val context: Context) {
             decoder.setTargetColorSpace(ColorSpace.get(ColorSpace.Named.SRGB))
         }
 
-    fun deleteAllExcept(names: Set<String>) {
-        dir.listFiles().orEmpty().filter { it.name !in names }.forEach { it.delete() }
-    }
+    fun names(): Set<String> = dir.list().orEmpty().toSet()
+
+    fun delete(names: Set<String>) = names.forEach { File(dir, it).delete() }
 
     private companion object {
         const val MAX_PIXELS = 24_000_000.0

@@ -14,30 +14,60 @@ data class Box(val left: Float, val top: Float, val width: Float, val height: Fl
 /** The parts of a card that can be tapped to edit them. */
 enum class CardPart { PHOTO, DATE, TEXT }
 
-/** A 4x6 sheet holding one polaroid card, or split into equal ones. All sizes are in inches. */
+/**
+ * What the page is printed on. A4 holds more cards of the same sizes.
+ *
+ * @param dpi resolution of the exported picture. A whole A4 page at 600 dpi would need too much memory.
+ */
+enum class Paper(val label: String, val shortSide: Float, val longSide: Float, val dpi: Int) {
+    PHOTO_4X6("4×6", 4f, 6f, 600),
+    A4("A4", 210 / 25.4f, 297 / 25.4f, 400),
+}
+
+/** A size of card, held upright or sideways, with its white borders. All sizes are in inches. */
+enum class CardSize(val shortSide: Float, val longSide: Float, val border: Float, val textPortrait: Float, val textLandscape: Float) {
+    LARGE(4f, 6f, 0.2f, 0.7f, 0.6f),
+    MEDIUM(3f, 4f, 0.2f, 0.7f, 0.6f),
+    SMALL(2f, 3f, 0.13f, 0.5f, 0.4f),
+}
+
+/** A sheet holding one polaroid card or a centred grid of equal ones. All sizes are in inches. */
 enum class Template(
-    val count: Int,
+    val paper: Paper,
+    private val size: CardSize,
     val portrait: Boolean,
-    val sheetWidth: Float,
-    val sheetHeight: Float,
     private val columns: Int,
     private val rows: Int,
-    val border: Float,
-    val bottomBorder: Float,
+    landscapeSheet: Boolean,
 ) {
-    ONE_PORTRAIT(1, true, 4f, 6f, 1, 1, 0.2f, 0.7f),
-    ONE_LANDSCAPE(1, false, 6f, 4f, 1, 1, 0.2f, 0.6f),
-    TWO_PORTRAIT(2, true, 6f, 4f, 2, 1, 0.2f, 0.7f),
-    TWO_LANDSCAPE(2, false, 4f, 6f, 1, 2, 0.2f, 0.6f),
-    FOUR_PORTRAIT(4, true, 4f, 6f, 2, 2, 0.13f, 0.5f),
-    FOUR_LANDSCAPE(4, false, 6f, 4f, 2, 2, 0.13f, 0.4f);
+    ONE_PORTRAIT(Paper.PHOTO_4X6, CardSize.LARGE, true, 1, 1, false),
+    ONE_LANDSCAPE(Paper.PHOTO_4X6, CardSize.LARGE, false, 1, 1, true),
+    TWO_PORTRAIT(Paper.PHOTO_4X6, CardSize.MEDIUM, true, 2, 1, true),
+    TWO_LANDSCAPE(Paper.PHOTO_4X6, CardSize.MEDIUM, false, 1, 2, false),
+    FOUR_PORTRAIT(Paper.PHOTO_4X6, CardSize.SMALL, true, 2, 2, false),
+    FOUR_LANDSCAPE(Paper.PHOTO_4X6, CardSize.SMALL, false, 2, 2, true),
+    A4_TWO_PORTRAIT(Paper.A4, CardSize.LARGE, true, 2, 1, true),
+    A4_TWO_LANDSCAPE(Paper.A4, CardSize.LARGE, false, 1, 2, false),
+    A4_SIX_PORTRAIT(Paper.A4, CardSize.MEDIUM, true, 3, 2, true),
+    A4_SIX_LANDSCAPE(Paper.A4, CardSize.MEDIUM, false, 2, 3, false),
+    A4_TWELVE_PORTRAIT(Paper.A4, CardSize.SMALL, true, 4, 3, false),
+    A4_TWELVE_LANDSCAPE(Paper.A4, CardSize.SMALL, false, 3, 4, true);
 
-    val cardWidth get() = sheetWidth / columns
-    val cardHeight get() = sheetHeight / rows
+    val count = columns * rows
+    val sheetWidth = if (landscapeSheet) paper.longSide else paper.shortSide
+    val sheetHeight = if (landscapeSheet) paper.shortSide else paper.longSide
+    val cardWidth = if (portrait) size.shortSide else size.longSide
+    val cardHeight = if (portrait) size.longSide else size.shortSide
+    val border = size.border
+    val bottomBorder = if (portrait) size.textPortrait else size.textLandscape
+
+    /** Empty paper around the grid: none on 4x6. */
+    private val marginX = (sheetWidth - columns * cardWidth) / 2
+    private val marginY = (sheetHeight - rows * cardHeight) / 2
 
     /** Where to cut the sheet into cards: x positions of the vertical cuts, y of the horizontal ones. */
-    val verticalCuts get() = List(columns - 1) { (it + 1) * cardWidth }
-    val horizontalCuts get() = List(rows - 1) { (it + 1) * cardHeight }
+    val verticalCuts = List(columns + 1) { marginX + it * cardWidth }.filter { it > 0.01f && it < sheetWidth - 0.01f }
+    val horizontalCuts = List(rows + 1) { marginY + it * cardHeight }.filter { it > 0.01f && it < sheetHeight - 0.01f }
 
     /** Photo area of a card with a text border, relative to its card. */
     val frame get() = Box(border, border, cardWidth - 2 * border, cardHeight - border - bottomBorder)
@@ -78,7 +108,7 @@ enum class Template(
     val inkDateSize get() = min(INK_DATE_SIZE, inkDateArea.height * 0.34f)
 
     fun card(index: Int) =
-        Box((index % columns) * cardWidth, (index / columns) * cardHeight, cardWidth, cardHeight)
+        Box(marginX + (index % columns) * cardWidth, marginY + (index / columns) * cardHeight, cardWidth, cardHeight)
 
     fun cardAt(x: Float, y: Float): Int? = (0 until count).firstOrNull { card(it).contains(x, y) }
 
@@ -99,10 +129,10 @@ enum class Template(
         /** Makes the date 20 mm wide, like a small office date stamp. */
         const val INK_DATE_SIZE = 0.136f
 
-        /** The photo counts on offer, smallest first. */
-        val counts = entries.map { it.count }.distinct()
+        /** The photo counts on offer for a paper, smallest first: the same card sizes in the same order for each. */
+        fun counts(paper: Paper) = entries.filter { it.paper == paper }.map { it.count }.distinct()
 
-        fun of(count: Int, portrait: Boolean) =
-            entries.first { it.count == count && it.portrait == portrait }
+        fun of(paper: Paper, count: Int, portrait: Boolean) =
+            entries.first { it.paper == paper && it.count == count && it.portrait == portrait }
     }
 }

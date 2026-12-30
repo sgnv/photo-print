@@ -11,7 +11,10 @@ import android.provider.MediaStore
 import com.vick.photoprint.data.PhotoStore
 import com.vick.photoprint.lut.LutStore
 import com.vick.photoprint.lut.applyLut
+import com.vick.photoprint.model.Background
+import com.vick.photoprint.model.Box
 import com.vick.photoprint.model.Collage
+import com.vick.photoprint.model.Crop
 import com.vick.photoprint.model.PhotoItem
 import com.vick.photoprint.model.Template
 import com.vick.photoprint.render.CropMath
@@ -37,7 +40,7 @@ class Exporter(
         val sheet = render(collage)
         val jpeg = ByteArrayOutputStream().use {
             if (!sheet.compress(Bitmap.CompressFormat.JPEG, 97, it)) throw IOException("The picture could not be encoded")
-            JpegDpi.set(it.toByteArray(), DPI)
+            JpegDpi.set(it.toByteArray(), collage.paper.dpi)
         }
         sheet.recycle()
         withContext(Dispatchers.IO) { save(jpeg) }
@@ -45,30 +48,47 @@ class Exporter(
 
     suspend fun render(collage: Collage): Bitmap {
         val t = collage.template
+        val dpi = collage.paper.dpi
         val sheet = Bitmap.createBitmap(
-            (t.sheetWidth * DPI).roundToInt(), (t.sheetHeight * DPI).roundToInt(), Bitmap.Config.ARGB_8888,
+            (t.sheetWidth * dpi).roundToInt(), (t.sheetHeight * dpi).roundToInt(), Bitmap.Config.ARGB_8888,
         )
         val canvas = Canvas(sheet)
         canvas.drawColor(Color.WHITE)
         // One photo at a time keeps memory use flat.
+        // Cards often share a border image, so the last one is kept for the next card.
+        var background: Bitmap? = null
+        var loaded: Pair<String, Template>? = null
         collage.visibleSlots.forEachIndexed { i, photo ->
             if (photo == null) return@forEachIndexed
-            val bitmap = fullQuality(photo, collage.cardTemplate(photo))
-            renderer.drawCardOnSheet(canvas, collage, i, DPI.toFloat(), false, bitmap)
+            val card = collage.cardTemplate(photo)
+            val wanted = photo.shownBackground?.let { it.file to card }
+            if (wanted != loaded) {
+                background?.recycle()
+                background = photo.shownBackground?.let { fullQuality(it, card) }
+                loaded = wanted
+            }
+            val bitmap = fullQuality(photo, card)
+            renderer.drawCardOnSheet(canvas, collage, i, dpi.toFloat(), false, bitmap, background)
             bitmap.recycle()
         }
-        renderer.drawCutGuides(canvas, t, DPI.toFloat())
+        background?.recycle()
+        renderer.drawCutGuides(canvas, t, dpi.toFloat())
         return sheet
     }
+
+    private fun fullQuality(b: Background, t: Template): Bitmap {
+        val card = Box(0f, 0f, t.cardWidth, t.cardHeight)
+        return photos.load(b.file, longSide(b.width.toFloat(), b.height.toFloat(), card, Crop(), t.paper.dpi))
+    }
+
+    /** Just large enough that the visible part has one photo pixel per printed dot. */
+    private fun longSide(w: Float, h: Float, frame: Box, crop: Crop, dpi: Int) =
+        ceil(maxOf(w, h) * frame.width * dpi / CropMath.source(w, h, frame.aspect, crop).width).toInt()
 
     private suspend fun fullQuality(photo: PhotoItem, t: Template): Bitmap {
         val w = photo.rotatedWidth.toFloat()
         val h = photo.rotatedHeight.toFloat()
-        val frame = t.frame(photo.borderStyle)
-        val shown = CropMath.source(w, h, frame.aspect, photo.crop)
-        // Decode just large enough that the visible part has one photo pixel per printed dot.
-        val longSide = ceil(maxOf(w, h) * frame.width * DPI / shown.width).toInt()
-        val base = photos.load(photo.file, longSide)
+        val base = photos.load(photo.file, longSide(w, h, t.frame(photo.borderStyle), photo.crop, t.paper.dpi))
         val lut = photo.lutId?.let {
             luts.load(it) ?: throw IOException("Filter \"${it.removeSuffix(".cube")}\" could not be read")
         } ?: return base
@@ -94,9 +114,5 @@ class Exporter(
             resolver.delete(uri, null, null)
             throw e
         }
-    }
-
-    companion object {
-        const val DPI = 600
     }
 }

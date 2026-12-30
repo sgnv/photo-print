@@ -2,11 +2,13 @@ package com.vick.photoprint
 
 import com.vick.photoprint.data.PhotoDate
 import com.vick.photoprint.export.JpegDpi
+import com.vick.photoprint.model.Background
 import com.vick.photoprint.model.BorderStyle
 import com.vick.photoprint.model.CardPart
 import com.vick.photoprint.model.Collage
 import com.vick.photoprint.model.Crop
 import com.vick.photoprint.model.DateStyle
+import com.vick.photoprint.model.Paper
 import com.vick.photoprint.model.PhotoItem
 import com.vick.photoprint.model.Template
 import com.vick.photoprint.render.CropMath
@@ -17,19 +19,21 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
 import java.time.ZoneId
+import kotlin.math.abs
 import kotlin.random.Random
 
 class LayoutTest {
     private val e = 0.001f
 
     @Test fun cardsFillTheSheetAndFramesMatchThePlan() {
-        assertEquals(listOf(1, 2, 4), Template.counts)
+        assertEquals(listOf(1, 2, 4), Template.counts(Paper.PHOTO_4X6))
+        assertEquals(listOf(2, 6, 12), Template.counts(Paper.A4))
         val frames = mapOf(
             Template.ONE_PORTRAIT to (3.6f to 5.1f), Template.ONE_LANDSCAPE to (5.6f to 3.2f),
             Template.TWO_PORTRAIT to (2.6f to 3.1f), Template.TWO_LANDSCAPE to (3.6f to 2.2f),
             Template.FOUR_PORTRAIT to (1.74f to 2.37f), Template.FOUR_LANDSCAPE to (2.74f to 1.47f),
         )
-        for (t in Template.entries) {
+        for (t in Template.entries.filter { it.paper == Paper.PHOTO_4X6 }) {
             val cards = List(t.count, t::card)
             assertEquals(24f, cards.map { it.width * it.height }.sum(), e)
             assertEquals(t.sheetWidth, cards.maxOf { it.right }, e)
@@ -39,6 +43,37 @@ class LayoutTest {
             assertEquals(frames.getValue(t).second, t.frame.height, e)
             assertTrue(t.bottomBorder > t.border)
         }
+    }
+
+    @Test fun a4HoldsMoreCardsOfTheSameSize() {
+        for (portrait in listOf(true, false)) Template.counts(Paper.PHOTO_4X6).zip(Template.counts(Paper.A4)).forEach { (few, many) ->
+            val small = Template.of(Paper.PHOTO_4X6, few, portrait)
+            val a4 = Template.of(Paper.A4, many, portrait)
+            assertEquals(listOf(210f, 297f), listOf(a4.sheetWidth * 25.4f, a4.sheetHeight * 25.4f).sorted())
+            assertEquals(small.cardWidth to small.cardHeight, a4.cardWidth to a4.cardHeight)
+            for (b in BorderStyle.entries) assertEquals(small.frame(b), a4.frame(b))
+            val cards = List(many, a4::card)
+            assertEquals(cards.minOf { it.left }, a4.sheetWidth - cards.maxOf { it.right }, e)
+            assertEquals(cards.minOf { it.top }, a4.sheetHeight - cards.maxOf { it.bottom }, e)
+            assertTrue(cards.minOf { it.left } > 0.13f && cards.minOf { it.top } > 0.13f)
+            cards.forEachIndexed { i, c -> assertEquals(i, a4.cardAt(c.left + c.width / 2, c.top + c.height / 2)) }
+            assertEquals(null, a4.cardAt(0.05f, 0.05f))
+        }
+    }
+
+    @Test fun changingPaperKeepsTheCardSizeAndAllPhotos() {
+        val all = Collage(12, true, List(Collage.MAX_PHOTOS) { photo(it % 2 == 0) }, paper = Paper.A4)
+        val small = all.on(Paper.PHOTO_4X6)
+        assertEquals(4, small.count)
+        assertEquals(all.slots, small.slots)
+        assertEquals(all, small.on(Paper.A4))
+        assertEquals(listOf(2, 6, 12), listOf(1, 2, 4).map { Collage(it).on(Paper.A4).count })
+        assertEquals(Collage(6, paper = Paper.A4), Collage(6, paper = Paper.A4).on(Paper.A4))
+    }
+
+    @Test fun aPageNeedsItsPhotosAndBorderImages() {
+        val c = sheet(1, photo(true), photo(true).copy(file = "hidden", background = Background("image", 1, 1), borderStyle = BorderStyle.NONE))
+        assertEquals(setOf("p", "hidden", "image"), c.files)
     }
 
     @Test fun captionAreaIsBelowThePhotoAndInsideTheCard() {
@@ -51,8 +86,14 @@ class LayoutTest {
     @Test fun cutsRunBetweenCardsAndMissPhotosAndCaptions() {
         for (t in Template.entries) {
             val cards = List(t.count, t::card)
-            assertEquals(cards.map { it.left }.filter { it > 0f }.distinct(), t.verticalCuts)
-            assertEquals(cards.map { it.top }.filter { it > 0f }.distinct(), t.horizontalCuts)
+            fun check(edges: List<Float>, sheet: Float, cuts: List<Float>) {
+                val inside = edges.filter { it > e && it < sheet - e }
+                assertTrue(inside.all { x -> cuts.any { abs(it - x) < e } })
+                assertTrue(cuts.all { x -> inside.any { abs(it - x) < e } })
+                assertTrue(cuts.zipWithNext().all { (a, b) -> b - a > 1f })
+            }
+            check(cards.flatMap { listOf(it.left, it.right) }, t.sheetWidth, t.verticalCuts)
+            check(cards.flatMap { listOf(it.top, it.bottom) }, t.sheetHeight, t.horizontalCuts)
             for (c in cards) for (b in listOf(t.frame, t.captionArea)) {
                 assertTrue(t.verticalCuts.none { it > c.left + b.left - 0.05f && it < c.left + b.right + 0.05f })
                 assertTrue(t.horizontalCuts.none { it > c.top + b.top - 0.05f && it < c.top + b.bottom + 0.05f })
@@ -88,9 +129,9 @@ class LayoutTest {
     }
 
     @Test fun landscapeCardsTurnedSidewaysFitPortraitCells() {
-        for (n in Template.counts) {
-            val p = Template.of(n, true)
-            val l = Template.of(n, false)
+        for (paper in Paper.entries) for (n in Template.counts(paper)) {
+            val p = Template.of(paper, n, true)
+            val l = Template.of(paper, n, false)
             assertEquals(p.cardWidth, l.cardHeight, e)
             assertEquals(p.cardHeight, l.cardWidth, e)
         }
@@ -198,7 +239,7 @@ class LayoutTest {
         for (t in Template.entries) {
             val filmMm = t.filmDateSize * 25.4f
             val inkWidthMm = t.inkDateSize * 25.4f * 5.78f // "15 OCT 2025" is 5.78 em wide in the ink font
-            if (t.count < 4) {
+            if (t.cardWidth * t.cardHeight > 6.1f) {
                 assertEquals(3f, filmMm, 0.05f)
                 assertEquals(20f, inkWidthMm, 0.1f)
             } else {

@@ -9,12 +9,15 @@ import androidx.exifinterface.media.ExifInterface
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.vick.photoprint.data.FontStore
+import com.vick.photoprint.data.Page
 import com.vick.photoprint.data.PhotoStore
 import com.vick.photoprint.data.ProjectStore
+import com.vick.photoprint.model.Background
 import com.vick.photoprint.model.BorderStyle
 import com.vick.photoprint.model.Collage
 import com.vick.photoprint.model.Crop
 import com.vick.photoprint.model.DateStyle
+import com.vick.photoprint.model.Paper
 import com.vick.photoprint.model.PhotoItem
 import com.vick.photoprint.model.Template
 import com.vick.photoprint.render.SheetRenderer
@@ -173,9 +176,99 @@ class RenderTest {
     @Test fun collageSurvivesSaving() {
         val c = Collage(
             4, false,
-            listOf(photo.copy(caption = "สวัสดี \"x\"", crop = Crop(2.5f, 0.3f, 0.7f), lutId = "Warm.cube", lutStrength = 0.4f, quarterTurns = 3, dateStyle = DateStyle.INK), null, photo.copy(portrait = true, borderStyle = BorderStyle.EVEN), null),
+            listOf(photo.copy(caption = "สวัสดี \"x\"", crop = Crop(2.5f, 0.3f, 0.7f), lutId = "Warm.cube", lutStrength = 0.4f, quarterTurns = 3, dateStyle = DateStyle.INK), null, photo.copy(portrait = true, borderStyle = BorderStyle.EVEN, background = Background("b", 30, 40, true, 0.25f)), null) + List(8) { null },
             DateStyle.OFF, BorderStyle.NONE,
         )
-        for (n in Template.counts) c.copy(count = n).let { assertEquals(it, ProjectStore.fromJson(ProjectStore.toJson(it))) }
+        for (paper in Paper.entries) for (n in Template.counts(paper)) c.copy(count = n, paper = paper)
+            .let { assertEquals(it, ProjectStore.fromJson(ProjectStore.toJson(it))) }
+    }
+
+    private fun plain(color: Int) = Bitmap.createBitmap(400, 300, Bitmap.Config.ARGB_8888).apply { eraseColor(color) }
+
+    @Test fun borderImageFillsOnlyTheBorderAndIsDimmed() {
+        val ppi = 100f
+        for (t in Template.entries) for (border in BorderStyle.entries) for (dark in listOf(false, true)) {
+            val width = (t.cardWidth * ppi).toInt()
+            val out = Bitmap.createBitmap(width, (t.cardHeight * ppi).toInt(), Bitmap.Config.ARGB_8888)
+            val p = photo.copy(dateStyle = DateStyle.OFF, borderStyle = border, background = Background("b", 400, 300, dark, 0.5f))
+            renderer.drawCard(Canvas(out), t, p, ppi, false, plain(Color.BLUE), background = plain(Color.GREEN))
+            val f = t.frame(border)
+            pixels(out).forEachIndexed { i, c ->
+                if (f.contains((i % width + 0.5f) / ppi, (i / width + 0.5f) / ppi)) assertEquals(Color.BLUE, c)
+                else {
+                    assertEquals(if (dark) 0f else 128f, Color.red(c).toFloat(), 2f)
+                    assertEquals(if (dark) 127f else 255f, Color.green(c).toFloat(), 2f)
+                }
+            }
+        }
+    }
+
+    @Test fun textIsWhiteOnADarkBorderImageOnly() {
+        val t = Template.ONE_PORTRAIT
+        fun shades(background: Background?, border: BorderStyle = BorderStyle.TEXT) =
+            Bitmap.createBitmap(800, 1200, Bitmap.Config.ARGB_8888).let {
+                val p = photo.copy(caption = "Hello", dateStyle = DateStyle.INK, background = background, borderStyle = border)
+                renderer.drawCard(Canvas(it), t, p, 200f, false, plain(Color.BLUE), background = plain(Color.GRAY))
+                pixels(it).filter { c -> c != Color.BLUE }.map(Color::red)
+            }
+        shades(Background("b", 400, 300, true, 1f)).let { assertEquals(0, it.min()); assertEquals(255, it.max()) }
+        shades(Background("b", 400, 300, false, 1f)).let { assertEquals(255, it.max()); assertTrue(it.min() < 50) }
+        assertTrue(shades(null).min() < 50)
+        assertTrue(shades(Background("b", 400, 300, true, 1f), BorderStyle.NONE).isEmpty())
+    }
+
+    private fun <T> inTemporaryFolder(block: (File) -> T): T {
+        val root = File(context.cacheDir, "pages-test").apply { deleteRecursively(); mkdirs() }
+        return try { block(root) } finally { root.deleteRecursively() }
+    }
+
+    private fun sheet(vararg photos: PhotoItem) = Collage(slots = List(Collage.MAX_PHOTOS) { photos.getOrNull(it) })
+
+    @Test fun pagesAreKeptListedAndDeleted() = inTemporaryFolder { root ->
+        val store = ProjectStore(root)
+        assertTrue(store.start().isEmpty)
+        val a = Page(name = "Trip", created = 1, edited = 5, collage = sheet(photo.copy(file = "a", background = Background("bg", 1, 1))))
+        val b = Page(created = 2, edited = 9, collage = sheet(photo.copy(file = "b")))
+        val empty = Page(created = 3, edited = 99)
+        listOf(a, b, empty).forEach(store::save)
+        assertEquals(listOf(b, a) to 0, store.list())
+        store.setOpen(a.id)
+        assertEquals(a, ProjectStore(root).start())
+        assertEquals(setOf("a", "bg", "b"), store.usedFiles())
+        store.delete(a.id)
+        assertEquals(listOf(b), store.list().first)
+        assertEquals(setOf("b"), store.usedFiles())
+        assertTrue(ProjectStore(root).start().isEmpty)
+    }
+
+    @Test fun aDamagedPageIsLeftAloneAndKeepsAllPhotos() = inTemporaryFolder { root ->
+        val store = ProjectStore(root)
+        store.save(Page(collage = sheet(photo)))
+        val damaged = File(root, "pages/x.json").apply { writeText("{ not a page") }
+        store.setOpen("x")
+        assertEquals(1 to 1, store.list().let { it.first.size to it.second })
+        assertEquals(null, store.usedFiles())
+        assertTrue(store.start().isEmpty)
+        assertEquals("{ not a page", damaged.readText())
+    }
+
+    @Test fun theOnlyPageOfOlderVersionsIsMoved() = inTemporaryFolder { root ->
+        val old = File(root, "collage.json")
+        val json = ProjectStore.toJson(sheet(photo.copy(caption = "Hi")))
+        json.remove("paper")
+        json.getJSONArray("slots").let { a ->
+            a.getJSONObject(0).remove("background")
+            while (a.length() > 4) a.remove(4)
+        }
+        old.writeText(json.toString())
+        val page = ProjectStore(root).start()
+        assertEquals(sheet(photo.copy(caption = "Hi")), page.collage)
+        assertTrue(!old.exists())
+        assertEquals(page, ProjectStore(root).start())
+
+        old.writeText("damaged")
+        assertEquals(page, ProjectStore(root).start())
+        assertTrue(old.exists())
+        assertEquals(null, ProjectStore(root).usedFiles())
     }
 }

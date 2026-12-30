@@ -55,10 +55,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.print.PrintHelper
 import com.vick.photoprint.R
+import com.vick.photoprint.export.printA4
 import com.vick.photoprint.model.CardPart
+import com.vick.photoprint.model.Paper
 import com.vick.photoprint.model.Template
 
 @Composable
@@ -68,6 +71,8 @@ fun CollageScreen(vm: CollageViewModel) {
     var editingPart by rememberSaveable { mutableStateOf(CardPart.PHOTO) }
 
     var settings by rememberSaveable { mutableStateOf(false) }
+
+    var pages by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(vm.message) {
         val text = vm.message ?: return@LaunchedEffect
@@ -81,21 +86,24 @@ fun CollageScreen(vm: CollageViewModel) {
             EditPhotoScreen(vm, editing, photo, editingPart, snackbar) { editing = -1 }
         } else if (settings) {
             SettingsScreen(vm) { settings = false }
+        } else if (pages) {
+            PagesScreen(vm, snackbar) { pages = false }
         } else {
-            SheetScreen(vm, snackbar, { settings = true }) { slot, part -> editingPart = part; editing = slot }
+            SheetScreen(vm, snackbar, { settings = true }, { pages = true }) { slot, part -> editingPart = part; editing = slot }
         }
         vm.busy?.let { BusyOverlay(it) }
     }
-    vm.exported?.let { ExportedDialog(it, vm.collage.template.let { t -> t.sheetWidth > t.sheetHeight }) { vm.exported = null } }
+    vm.exported?.let { ExportedDialog(it, vm.collage.template) { vm.exported = null } }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SheetScreen(
-    vm: CollageViewModel, snackbar: SnackbarHostState, onSettings: () -> Unit, onEdit: (Int, CardPart) -> Unit,
+    vm: CollageViewModel, snackbar: SnackbarHostState, onSettings: () -> Unit, onPages: () -> Unit, onEdit: (Int, CardPart) -> Unit,
 ) {
     val collage = vm.collage
     val template = collage.template
+    val counts = Template.counts(collage.paper)
     val emptyCount = collage.visibleSlots.count { it == null }
     var targetSlot by rememberSaveable { mutableIntStateOf(0) }
     var confirmEmpty by remember { mutableStateOf(false) }
@@ -112,6 +120,7 @@ private fun SheetScreen(
                         { confirmClear = true }, enabled = collage.slots.any { it != null },
                         colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
                     ) { Text("Clear all") }
+                    IconButton(onPages) { Icon(painterResource(R.drawable.ic_pages), "Pages") }
                     IconButton(onSettings) { Icon(painterResource(R.drawable.ic_settings), "Settings") }
                 },
                 expandedHeight = 48.dp,
@@ -148,21 +157,29 @@ private fun SheetScreen(
                         },
                 ) {
                     drawIntoCanvas {
-                        vm.renderer.drawSheet(it.nativeCanvas, collage, size.width / template.sheetWidth, true) { p -> vm.previews[p.id] }
+                        vm.renderer.drawSheet(it.nativeCanvas, collage, size.width / template.sheetWidth, true, { b -> vm.backgrounds[b.file] }) { p -> vm.previews[p.id] }
                     }
                 }
             }
             Column(Modifier.padding(16.dp, 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    if (emptyCount > 0) "Tap + to add a photo" else "Tap a photo, its date or its text to edit it",
-                    Modifier.align(Alignment.CenterHorizontally),
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    AccentTheme(Accent.Amber) {
+                        Choice(
+                            Paper.entries.map { it.label }, collage.paper.ordinal, Modifier.weight(4f),
+                            spoken = Paper.entries.map { "${it.label} paper" },
+                        ) { vm.setPaper(Paper.entries[it]) }
+                    }
+                    Text(
+                        if (emptyCount > 0) "Tap + to add a photo" else "Tap a photo, its date or its text to edit it",
+                        Modifier.weight(7f), textAlign = TextAlign.Center,
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Choice(
-                        Template.counts.map(Int::toString), Template.counts.indexOf(collage.count), Modifier.weight(4f),
-                        spoken = Template.counts.map { if (it == 1) "1 photo" else "$it photos" },
-                    ) { vm.setCount(Template.counts[it]) }
+                        counts.map(Int::toString), counts.indexOf(collage.count), Modifier.weight(4f),
+                        spoken = counts.map { if (it == 1) "1 photo" else "$it photos" },
+                    ) { vm.setCount(counts[it]) }
                     AccentTheme(Accent.Green) {
                         Choice(
                             ORIENTATIONS, orientationIndex(collage.commonPortrait), Modifier.weight(7f),
@@ -184,7 +201,7 @@ private fun SheetScreen(
     if (confirmClear) AlertDialog(
         onDismissRequest = { confirmClear = false },
         title = { Text("Clear everything?") },
-        text = { Text("All photos, with their text, dates and filter settings, will be removed from the page.") },
+        text = { Text("All photos, with their text, dates and filter settings, will be removed from this page, also in your kept pages. To keep them, choose New page in Pages instead.") },
         confirmButton = {
             TextButton(
                 { confirmClear = false; vm.clearAll() },
@@ -241,13 +258,13 @@ private fun BusyOverlay(label: String) {
 }
 
 @Composable
-private fun ExportedDialog(uri: Uri, landscape: Boolean, onClose: () -> Unit) {
+private fun ExportedDialog(uri: Uri, sheet: Template, onClose: () -> Unit) {
     val context = LocalContext.current
     AlertDialog(
         onDismissRequest = onClose,
         title = { Text("Picture saved") },
-        text = { Text("It is in your gallery, in Pictures/PhotoPrint, sized for 4×6 paper.") },
-        confirmButton = { TextButton({ onClose(); context.print(uri, landscape) }) { Text("Print") } },
+        text = { Text("It is in your gallery, in Pictures/PhotoPrint, sized for ${sheet.paper.label} paper.") },
+        confirmButton = { TextButton({ onClose(); context.print(uri, sheet) }) { Text("Print") } },
         dismissButton = {
             Row {
                 TextButton(onClose) { Text("Done") }
@@ -266,7 +283,9 @@ private fun Context.share(uri: Uri) {
     }
 }
 
-private fun Context.print(uri: Uri, landscape: Boolean) {
+private fun Context.print(uri: Uri, sheet: Template) {
+    val landscape = sheet.sheetWidth > sheet.sheetHeight
+    if (sheet.paper == Paper.A4) return printA4(uri, landscape)
     PrintHelper(this).apply {
         scaleMode = PrintHelper.SCALE_MODE_FILL
         orientation = if (landscape) PrintHelper.ORIENTATION_LANDSCAPE else PrintHelper.ORIENTATION_PORTRAIT

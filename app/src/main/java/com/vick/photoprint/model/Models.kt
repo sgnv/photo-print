@@ -14,6 +14,20 @@ enum class DateStyle { OFF, FILM, INK }
  */
 enum class BorderStyle { TEXT, EVEN, NONE }
 
+/**
+ * A picture behind the photo, showing in the card's border. It is faded to white, or to black with [dark],
+ * so that the text on it can be read.
+ */
+data class Background(
+    /** File name inside the app's photo folder. Cards can share it. */
+    val file: String,
+    val width: Int,
+    val height: Int,
+    val dark: Boolean = false,
+    /** 0 = as it is, 1 = plain white or black. */
+    val dim: Float = 0.5f,
+)
+
 data class PhotoItem(
     val id: String,
     /** File name inside the app's photo folder. */
@@ -35,7 +49,11 @@ data class PhotoItem(
     /** Shape of this photo's card. Starts out matching the photo. */
     val portrait: Boolean = height >= width,
     val borderStyle: BorderStyle = BorderStyle.TEXT,
+    val background: Background? = null,
 ) {
+    /** The border image, unless there is no border for it to show in. */
+    val shownBackground get() = background.takeIf { borderStyle != BorderStyle.NONE }
+
     val rotatedWidth get() = if (quarterTurns % 2 == 0) width else height
     val rotatedHeight get() = if (quarterTurns % 2 == 0) height else width
 }
@@ -49,6 +67,8 @@ data class Collage(
     /** Given to newly added photos: the style chosen last. */
     val newDateStyle: DateStyle = DateStyle.FILM,
     val newBorderStyle: BorderStyle = BorderStyle.TEXT,
+    /** [count] is always one of the counts this paper offers. */
+    val paper: Paper = Paper.PHOTO_4X6,
 ) {
     val visibleSlots get() = slots.take(count)
 
@@ -60,10 +80,16 @@ data class Collage(
         }
 
     /** The sheet's own layout. A mixed sheet is a portrait one with its landscape cards turned sideways. */
-    val template get() = Template.of(count, commonPortrait ?: true)
+    val template get() = Template.of(paper, count, commonPortrait ?: true)
 
     /** The layout of one card, which may differ from the sheet's: see [isSideways]. */
-    fun cardTemplate(photo: PhotoItem?) = if (photo == null) template else Template.of(count, photo.portrait)
+    fun cardTemplate(photo: PhotoItem?) = if (photo == null) template else Template.of(paper, count, photo.portrait)
+
+    /** Every picture file this page needs, also those of photos that are hidden now. */
+    val files get() = slots.filterNotNull().flatMap { listOfNotNull(it.file, it.background?.file) }.toSet()
+
+    /** Moves to another paper with the same size of cards. Photos without a place there are only hidden. */
+    fun on(new: Paper) = copy(paper = new, count = Template.counts(new)[Template.counts(paper).indexOf(count)])
 
     /** Whether the card is turned a quarter turn anticlockwise on the sheet, its text side facing right. */
     fun isSideways(photo: PhotoItem?) = cardTemplate(photo) != template
@@ -84,6 +110,6 @@ data class Collage(
     data class Hit(val slot: Int, val part: CardPart)
 
     companion object {
-        const val MAX_PHOTOS = 4
+        const val MAX_PHOTOS = 12
     }
 }

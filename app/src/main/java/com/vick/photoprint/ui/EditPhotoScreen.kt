@@ -145,6 +145,7 @@ fun EditPhotoScreen(
                             tab == 0 -> 260.dp
                             tab == 1 && vm.lutIds.isNotEmpty() -> 308.dp
                             tab == 2 -> 236.dp
+                            tab == 4 && photo.background != null -> 308.dp
                             else -> 204.dp
                         },
                     )
@@ -156,7 +157,7 @@ fun EditPhotoScreen(
                         1 -> FilterTab(vm, photo, edit)
                         2 -> DateTab(vm, photo, edit)
                         3 -> TextTab(vm, slot, photo, edit, focusText) { focusText = false }
-                        4 -> BorderTab(vm, photo, edit)
+                        4 -> BorderTab(vm, slot, photo, edit)
                     }
                 }
             }
@@ -201,7 +202,7 @@ private fun CardPreview(
                 },
         ) {
             drawIntoCanvas {
-                vm.renderer.drawCard(it.nativeCanvas, t, photo, size.width / t.cardWidth, true, vm.previews[photo.id])
+                vm.renderer.drawCard(it.nativeCanvas, t, photo, size.width / t.cardWidth, true, vm.previews[photo.id], background = photo.background?.let { b -> vm.backgrounds[b.file] })
             }
         }
     }
@@ -409,21 +410,38 @@ private fun TextTab(
 }
 
 @Composable
-private fun BorderTab(vm: CollageViewModel, photo: PhotoItem, edit: ((PhotoItem) -> PhotoItem) -> Unit) {
+private fun BorderTab(vm: CollageViewModel, slot: Int, photo: PhotoItem, edit: ((PhotoItem) -> PhotoItem) -> Unit) {
     Choice(
         listOf("Text", "Even", "None"), photo.borderStyle.ordinal, side.fillMaxWidth(),
         spoken = listOf("Border with room for text", "Even border without text", "No border"),
     ) { i -> edit { it.copy(borderStyle = BorderStyle.entries[i]) } }
     Hint(
         when (photo.borderStyle) {
-            BorderStyle.TEXT -> "White border with room for text below the photo"
-            BorderStyle.EVEN -> "Same white border on all sides. Text and ink date are hidden, not deleted."
-            BorderStyle.NONE -> "The photo fills the card. Text and ink date are hidden, not deleted."
+            BorderStyle.TEXT -> "Border with room for text below the photo"
+            BorderStyle.EVEN -> "Same border on all sides. Text and ink date are hidden, not deleted."
+            BorderStyle.NONE -> "The photo fills the card. Text, ink date and border image are hidden, not deleted."
         },
     )
+    val pick = rememberPhotoPicker(vm, multiple = false) { vm.setBackground(slot, it.first()) }
+    val image = photo.background
+    if (photo.borderStyle != BorderStyle.NONE) {
+        if (image != null) {
+            Choice(
+                listOf("Light", "Dark"), if (image.dark) 1 else 0, side.fillMaxWidth(),
+                spoken = listOf("Fade the image to white, with dark text", "Fade the image to black, with white text"),
+            ) { i -> edit { it.copy(background = it.background?.copy(dark = i == 1)) } }
+            LabeledSlider("Dim", image.dim, 0f..1f, "${(image.dim * 100).toInt()}%") { v ->
+                edit { it.copy(background = it.background?.copy(dim = v)) }
+            }
+        }
+        Row(side.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
+            FilledTonalButton(pick, Modifier.weight(1f)) { Text(if (image == null) "Border image" else "Change image") }
+            if (image != null) TextButton({ edit { it.copy(background = null) } }, Modifier.weight(1f), colors = dangerColors()) { Text("Remove image") }
+        }
+    }
     val all = vm.collage.visibleSlots.filterNotNull()
     if (all.size > 1) OutlinedButton(
-        { vm.applyBorderToAll(photo) }, side.fillMaxWidth(), enabled = all.any { it.borderStyle != photo.borderStyle },
+        { vm.applyBorderToAll(photo) }, side.fillMaxWidth(), enabled = all.any { it.borderStyle != photo.borderStyle || it.background != photo.background },
     ) { Text("Apply to all") }
 }
 
